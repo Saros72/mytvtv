@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,7 @@ fun ChannelList(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("‹", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
-                Text(vm.listGroup, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                Text(groupTitle(vm.listGroup), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
                 Text("›", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
@@ -69,7 +70,7 @@ fun ChannelList(vm: MainViewModel) {
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(vertical = 6.dp)) {
                 val density = LocalDensity.current
-                val rowHeight = if (vm.epg.isEmpty()) 52.dp else 76.dp      // bez EPG stačí název
+                val rowHeight = if (vm.guide.isEmpty()) 52.dp else 76.dp      // bez EPG stačí název
                 val row = with(density) { rowHeight.roundToPx() }
                 val viewport = with(density) { maxHeight.roundToPx() }
                 // při otevření a změně kategorie je hraný kanál čtvrtý odshora
@@ -104,7 +105,7 @@ fun ChannelList(vm: MainViewModel) {
                             playing = index == vm.current,
                             selected = pos == vm.listPos,
                             height = rowHeight,
-                            programme = if (vm.epg.isEmpty()) null else vm.programmes(channel).first,
+                            programme = if (vm.guide.isEmpty()) null else vm.programmes(channel).first,
                             now = vm.now
                         )
                     }
@@ -112,6 +113,13 @@ fun ChannelList(vm: MainViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun groupTitle(group: String): String = when (group) {
+    FAVORITES -> stringResource(R.string.favorites)
+    NO_GROUP -> stringResource(R.string.other_group)
+    else -> group
 }
 
 @Composable

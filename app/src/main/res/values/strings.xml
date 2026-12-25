@@ -1,4 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">myTV TV</string>
+    <string name="app_name" translatable="false">myTV</string>
+    <string name="favorites">Favorites</string>
+    <string name="other_group">Other</string>
+    <string name="loading_channels">Loading channels…</string>
+    <string name="press_back_again">Press Back again to exit</string>
+    <string name="stream_unavailable">Stream unavailable</string>
+    <string name="ok_retry">OK = try again</string>
+    <string name="no_description">No description available</string>
+    <string name="up_next">UP NEXT</string>
+    <string name="no_channel">No such channel</string>
+    <string name="stream_info">Stream information</string>
+    <string name="no_stream_info">No information available yet</string>
+    <string name="stream_type">Stream type</string>
+    <string name="stream_direct">Direct stream</string>
+    <string name="resolution">Resolution</string>
+    <string name="frame_rate">Frame rate</string>
+    <string name="video_codec">Video codec</string>
+    <string name="video_bitrate">Video bitrate</string>
+    <string name="audio_codec">Audio codec</string>
+    <string name="audio_channels">Audio channels</string>
+    <string name="sample_rate">Sample rate</string>
+    <string name="audio_bitrate">Audio bitrate</string>
+    <string name="setup_title">Set up from your phone</string>
+    <string name="setup_same_network">Your phone must be on the same network as the TV</string>
+    <string name="setup_no_network">The TV is not connected to a network. Connect it and start the app again.</string>
+    <string name="setup_scan">Scan the QR code</string>
+    <string name="setup_open">Or open in a browser</string>
+    <string name="setup_enter_code">and enter the code</string>
+    <string name="setup_manual">Enter with the remote</string>
+    <string name="loading_playlist">Loading playlist…</string>
+    <string name="playlist_label">Playlist (M3U)</string>
+    <string name="epg_label">EPG (XMLTV), optional</string>
+    <string name="save">Save and start</string>
+    <string name="error_playlist">The playlist could not be loaded (%1$s)</string>
+    <string name="error_no_channels">it contains no channels</string>
+    <string name="error_busy">The playlist is already loading.</string>
+    <string name="epg_downloading">Downloading EPG…</string>
+    <string name="epg_summary">EPG: guide found for %1$d of %2$d channels</string>
+    <string name="error_epg">The EPG could not be loaded (%1$s)</string>
+    <string name="error_epg_empty">it contains no channel from the playlist</string>
+    <string name="form_title">TV setup</string>
+    <string name="form_code">Code shown on the TV</string>
+    <string name="form_bad_code">Wrong code, enter the one shown on the TV.</string>
+    <string name="form_no_playlist">Enter the playlist address.</string>
+    <string name="form_saving">Loading…</string>
+    <string name="form_done">Done</string>
+    <string name="form_done_text">The channels are now playing on the TV. You can close this page.</string>
+    <string name="form_done_epg">The EPG is downloading in the background.</string>
 </resources>

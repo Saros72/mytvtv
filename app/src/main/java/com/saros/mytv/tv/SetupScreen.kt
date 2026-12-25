@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,7 +62,7 @@ fun SetupScreen(vm: MainViewModel) {
         if (manual) ManualForm(vm) else PhoneGuide(vm, onManual = { manual = true })
         val error = vm.playlistError
         Text(
-            if (vm.loading) "Načítám playlist…" else error ?: vm.epgStatus ?: " ",
+            if (vm.loading) stringResource(R.string.loading_playlist) else error ?: vm.epgStatus ?: " ",
             color = if (error != null && !vm.loading) ErrorRed else Color.White.copy(alpha = 0.65f),
             fontSize = 16.sp,
             textAlign = TextAlign.Center,
@@ -77,25 +78,25 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    Text("Nastavení z telefonu", color = Teal, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.setup_title), color = Teal, fontSize = 28.sp, fontWeight = FontWeight.Bold)
     Text(
-        if (address == null) "TV není připojená k síti. Připojte ji a aplikaci spusťte znovu."
-        else "Telefon musí být ve stejné síti jako TV",
+        if (address == null) stringResource(R.string.setup_no_network)
+        else stringResource(R.string.setup_same_network),
         color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp)
     )
     if (address != null) Row(
         modifier = Modifier.padding(top = 22.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp)
     ) {
-        Card("Naskenujte QR kód") { QrCode("$address/?k=${vm.setupCode}") }
-        Card("Nebo otevřete v prohlížeči") {
+        Card(stringResource(R.string.setup_scan)) { QrCode("$address/?k=${vm.setupCode}") }
+        Card(stringResource(R.string.setup_open)) {
             Text(address, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text("a zadejte kód", color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp,
+            Text(stringResource(R.string.setup_enter_code), color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp,
                 modifier = Modifier.padding(top = 22.dp))
             Text(vm.setupCode, color = Teal, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         }
     }
-    TvButton("Zadat ovladačem", Modifier.padding(top = 22.dp).focusRequester(focus), onManual)
+    TvButton(stringResource(R.string.setup_manual), Modifier.padding(top = 22.dp).focusRequester(focus), onManual)
 }
 
 @Composable
@@ -141,9 +142,9 @@ private fun ManualForm(vm: MainViewModel) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    UrlField("Playlist (M3U)", playlist, ImeAction.Next, Modifier.focusRequester(focus), {}) { playlist = it }
-    UrlField("EPG (XMLTV), nepovinné", epg, ImeAction.Done, Modifier, { vm.submit(playlist, epg) }) { epg = it }
-    TvButton("Uložit a spustit", Modifier.padding(top = 14.dp)) { vm.submit(playlist, epg) }
+    UrlField(stringResource(R.string.playlist_label), playlist, ImeAction.Next, Modifier.focusRequester(focus), {}) { playlist = it }
+    UrlField(stringResource(R.string.epg_label), epg, ImeAction.Done, Modifier, { vm.submit(playlist, epg) }) { epg = it }
+    TvButton(stringResource(R.string.save), Modifier.padding(top = 14.dp)) { vm.submit(playlist, epg) }
 }
 
 @Composable

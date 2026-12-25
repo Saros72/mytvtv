@@ -1,6 +1,9 @@
 package com.saros.mytv.tv
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +21,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,34 +101,58 @@ fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Program
     }
 }
 
-/** Detail pořadu nad spodním panelem; dlouhý popis se posouvá nahoru/dolů. */
+/** Detail pořadu nad spodním panelem. Název stojí, delší popis se posouvá nahoru/dolů. */
 @Composable
 fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
+    val scroll = vm.detailScroll
+    LaunchedEffect(vm.detailTarget) { scroll.animateScrollTo(vm.detailTarget, tween(180, easing = LinearOutSlowInEasing)) }
+    LaunchedEffect(programme?.start) { vm.resetDetail() }       // začal další pořad
+
     Column(
         modifier = Modifier
             .fillMaxWidth(0.67f)
-            .heightIn(max = 280.dp)
+            .heightIn(max = 300.dp)
             .panel()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .verticalScroll(vm.detailScroll)
+            .padding(start = 20.dp, top = 14.dp, bottom = 14.dp, end = 14.dp)
     ) {
-        if (programme == null) {
-            Text("Popis není k dispozici", color = Color.White.copy(alpha = 0.5f), fontSize = 18.sp,
-                fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 16.dp))
-        } else {
+        if (programme != null) {
             Text(programme.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(times(programme), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
-                modifier = Modifier.padding(top = 3.dp))
-            if (programme.desc.isNotEmpty()) Text(programme.desc, color = Color.White.copy(alpha = 0.85f),
-                fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
+                modifier = Modifier.padding(top = 3.dp, bottom = 8.dp))
         }
-        if (next != null) {
-            Text("NÁSLEDUJE", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
-                modifier = Modifier.padding(top = 14.dp, bottom = 3.dp))
-            Text(next.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
-                modifier = Modifier.padding(top = 3.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .scrollbar(scroll)
+                .padding(end = 18.dp)
+                .verticalScroll(scroll)
+        ) {
+            if (programme?.desc.isNullOrEmpty()) Text(stringResource(R.string.no_description),
+                color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp, fontStyle = FontStyle.Italic)
+            else Text(programme?.desc ?: "", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, lineHeight = 22.sp)
+            if (next != null) {
+                Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 3.dp))
+                Text(next.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 3.dp))
+            }
         }
+    }
+}
+
+/** Posuvník vpravo, jen když se text nevejde. */
+private fun Modifier.scrollbar(state: ScrollState) = drawWithContent {
+    drawContent()
+    val max = state.maxValue
+    if (max in 1 until Int.MAX_VALUE) {
+        val w = 4.dp.toPx()
+        val x = size.width - w
+        val thumb = (size.height * size.height / (size.height + max)).coerceAtLeast(24.dp.toPx())
+        val y = (size.height - thumb) * state.value / max
+        drawRoundRect(Color.White.copy(alpha = 0.15f), Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
+        drawRoundRect(Teal, Offset(x, y), Size(w, thumb), CornerRadius(w / 2))
     }
 }
 
@@ -164,29 +196,29 @@ fun NumberPanel(number: String, title: String?, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(number, color = Teal, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(title ?: "Kanál neexistuje", color = Color.White.copy(alpha = if (title == null) 0.5f else 0.85f),
+        Text(title ?: stringResource(R.string.no_channel), color = Color.White.copy(alpha = if (title == null) 0.5f else 0.85f),
             fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 fun StreamInfoPanel(player: Player, modifier: Modifier) {
-    val rows = streamRows(player)
+    val rows = streamRows(player, stringResource(R.string.stream_direct))
     Column(modifier = modifier.width(440.dp).panel().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text("Informace o streamu", color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.stream_info), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 8.dp))
-        if (rows.isEmpty()) Text("Údaje zatím nejsou k dispozici", color = Color.White.copy(alpha = 0.5f),
+        if (rows.isEmpty()) Text(stringResource(R.string.no_stream_info), color = Color.White.copy(alpha = 0.5f),
             fontSize = 16.sp, fontStyle = FontStyle.Italic)
         for ((label, value) in rows) {
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text(stringResource(label), color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
             }
         }
     }
 }
 
-private fun streamRows(player: Player): List<Pair<String, String>> {
+private fun streamRows(player: Player, direct: String): List<Pair<Int, String>> {
     var video: Format? = null
     var audio: Format? = null
     for (g in player.currentTracks.groups) for (i in 0 until g.length) {
@@ -195,31 +227,31 @@ private fun streamRows(player: Player): List<Pair<String, String>> {
         if (g.type == C.TRACK_TYPE_AUDIO) audio = g.getTrackFormat(i)
     }
     if (video == null && audio == null) return emptyList()
-    val rows = ArrayList<Pair<String, String>>()
-    rows += "Typ streamu" to when (player.currentMediaItem?.localConfiguration?.mimeType) {
+    val rows = ArrayList<Pair<Int, String>>()
+    rows += R.string.stream_type to when (player.currentMediaItem?.localConfiguration?.mimeType) {
         MimeTypes.APPLICATION_M3U8 -> "HLS"
         MimeTypes.APPLICATION_MPD -> "MPEG-DASH"
-        else -> "Přímý stream"
+        else -> direct
     }
     video?.let { f ->
         val w = if (f.width > 0) f.width else player.videoSize.width
         val h = if (f.height > 0) f.height else player.videoSize.height
-        if (w > 0 && h > 0) rows += "Rozlišení" to "$w × $h"
-        if (f.frameRate > 0) rows += "Snímková frekvence" to "${f.frameRate.roundToInt()} fps"
-        codecName(f.sampleMimeType)?.let { rows += "Video kodek" to it }
-        bitrate(f)?.let { rows += "Video datový tok" to it }
+        if (w > 0 && h > 0) rows += R.string.resolution to "$w × $h"
+        if (f.frameRate > 0) rows += R.string.frame_rate to "${f.frameRate.roundToInt()} fps"
+        codecName(f.sampleMimeType)?.let { rows += R.string.video_codec to it }
+        bitrate(f)?.let { rows += R.string.video_bitrate to it }
     }
     audio?.let { f ->
-        codecName(f.sampleMimeType)?.let { rows += "Audio kodek" to it }
-        if (f.channelCount > 0) rows += "Zvukové kanály" to when (f.channelCount) {
+        codecName(f.sampleMimeType)?.let { rows += R.string.audio_codec to it }
+        if (f.channelCount > 0) rows += R.string.audio_channels to when (f.channelCount) {
             1 -> "Mono"
             2 -> "Stereo"
             6 -> "5.1"
             8 -> "7.1"
             else -> "${f.channelCount}"
         }
-        if (f.sampleRate > 0) rows += "Vzorkování" to "${f.sampleRate / 1000.0} kHz"
-        bitrate(f)?.let { rows += "Audio datový tok" to it }
+        if (f.sampleRate > 0) rows += R.string.sample_rate to "${f.sampleRate / 1000.0} kHz"
+        bitrate(f)?.let { rows += R.string.audio_bitrate to it }
     }
     return rows
 }

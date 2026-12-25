@@ -1,6 +1,8 @@
 package com.saros.mytv.tv
 
+import android.app.Activity
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +50,15 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         }
     }
 
+    // při přehrávání se nespustí spořič
+    val window = (context as Activity).window
+    val playing = channel != null && !vm.failed && !vm.setupOpen
+    LaunchedEffect(playing) {
+        if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    val exitHint = stringResource(R.string.press_back_again)
     // Zpět dvakrát do 2 s ukončí aplikaci
     var lastBack by remember { mutableLongStateOf(0L) }
     BackHandler {
@@ -56,7 +68,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             channel == null || now - lastBack < 2000 -> onExit()
             else -> {
                 lastBack = now
-                Toast.makeText(context, "Dalším stisknutím Zpět aplikaci ukončíte", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, exitHint, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -66,7 +78,6 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    keepScreenOn = true
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     setKeepContentOnPlayerReset(true)   // při přepnutí zůstane poslední obraz
@@ -77,7 +88,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         )
 
         if (!vm.setupOpen) when {
-            channel == null -> Loader("Načítám kanály…")
+            channel == null -> Loader(stringResource(R.string.loading_channels))
             vm.failed -> ErrorPanel(channel.title)
             vm.buffering && loaderDue -> Loader(channel.title)
         }
@@ -143,9 +154,9 @@ private fun ErrorPanel(title: String) {
                 .padding(vertical = 32.dp, horizontal = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Stream nedostupný", color = ErrorRed, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.stream_unavailable), color = ErrorRed, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(title, color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(top = 10.dp))
-            Text("OK = zkusit znovu", color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp,
+            Text(stringResource(R.string.ok_retry), color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp,
                 modifier = Modifier.padding(top = 20.dp))
         }
     }

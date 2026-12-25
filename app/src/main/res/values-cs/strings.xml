@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="favorites">Oblíbené</string>
+    <string name="other_group">Ostatní</string>
+    <string name="loading_channels">Načítám kanály…</string>
+    <string name="press_back_again">Dalším stisknutím Zpět aplikaci ukončíte</string>
+    <string name="stream_unavailable">Stream nedostupný</string>
+    <string name="ok_retry">OK = zkusit znovu</string>
+    <string name="no_description">Popis není k dispozici</string>
+    <string name="up_next">NÁSLEDUJE</string>
+    <string name="no_channel">Kanál neexistuje</string>
+    <string name="stream_info">Informace o streamu</string>
+    <string name="no_stream_info">Údaje zatím nejsou k dispozici</string>
+    <string name="stream_type">Typ streamu</string>
+    <string name="stream_direct">Přímý stream</string>
+    <string name="resolution">Rozlišení</string>
+    <string name="frame_rate">Snímková frekvence</string>
+    <string name="video_codec">Video kodek</string>
+    <string name="video_bitrate">Video datový tok</string>
+    <string name="audio_codec">Audio kodek</string>
+    <string name="audio_channels">Zvukové kanály</string>
+    <string name="sample_rate">Vzorkování</string>
+    <string name="audio_bitrate">Audio datový tok</string>
+    <string name="setup_title">Nastavení z telefonu</string>
+    <string name="setup_same_network">Telefon musí být ve stejné síti jako TV</string>
+    <string name="setup_no_network">TV není připojená k síti. Připojte ji a aplikaci spusťte znovu.</string>
+    <string name="setup_scan">Naskenujte QR kód</string>
+    <string name="setup_open">Nebo otevřete v prohlížeči</string>
+    <string name="setup_enter_code">a zadejte kód</string>
+    <string name="setup_manual">Zadat ovladačem</string>
+    <string name="loading_playlist">Načítám playlist…</string>
+    <string name="playlist_label">Playlist (M3U)</string>
+    <string name="epg_label">EPG (XMLTV), nepovinné</string>
+    <string name="save">Uložit a spustit</string>
+    <string name="error_playlist">Playlist se nepodařilo načíst (%1$s)</string>
+    <string name="error_no_channels">nejsou v něm žádné kanály</string>
+    <string name="error_busy">Playlist se právě načítá.</string>
+    <string name="epg_downloading">EPG se stahuje…</string>
+    <string name="epg_summary">EPG: program má %1$d z %2$d kanálů</string>
+    <string name="error_epg">EPG se nepodařilo načíst (%1$s)</string>
+    <string name="error_epg_empty">není v něm žádný kanál z playlistu</string>
+    <string name="form_title">Nastavení TV</string>
+    <string name="form_code">Kód z obrazovky TV</string>
+    <string name="form_bad_code">Nesprávný kód, opište ho z obrazovky TV.</string>
+    <string name="form_no_playlist">Zadejte adresu playlistu.</string>
+    <string name="form_saving">Načítám…</string>
+    <string name="form_done">Hotovo</string>
+    <string name="form_done_text">Kanály se spustily na TV. Stránku můžete zavřít.</string>
+    <string name="form_done_epg">EPG se stahuje na pozadí.</string>
+</resources>

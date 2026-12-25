@@ -8,6 +8,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.StringReader
+import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.zip.GZIPInputStream
@@ -16,12 +17,34 @@ import javax.xml.parsers.SAXParserFactory
 /** Časy jsou unixové sekundy. */
 data class Programme(val start: Long, val end: Long, val title: String, val desc: String)
 
-/** Klíč je tvg-id malými písmeny. */
-typealias Epg = Map<String, List<Programme>>
+/** Pořady podle id kanálu v XMLTV (malými písmeny) a převod zjednodušeného názvu na id. */
+class Epg(val programmes: Map<String, List<Programme>>, val names: Map<String, String>) {
 
-/** Čte XMLTV (i .gz) po částech, nechá si jen kanály [wanted] a pořady mezi [from] a [to]. */
-fun parseXmltv(file: File, wanted: Set<String>, from: Long, to: Long): Epg {
+    /** Nejdřív podle tvg-id, jinak podle názvu kanálu. */
+    fun find(channel: Channel): List<Programme>? =
+        channel.epgId?.let { programmes[it.lowercase()] } ?: names[simpleName(channel.title)]?.let { programmes[it] }
+
+    companion object { val EMPTY = Epg(emptyMap(), emptyMap()) }
+}
+
+private val ACCENTS = Regex("\\p{M}+")
+private val DOMAIN = Regex("\\.[a-z]{2,3}$")
+private val WORDS = Regex("[^a-z0-9]+")
+private val IGNORED = setOf("tv", "hd", "fhd", "uhd", "sd", "hevc")
+
+/** "Óčko Black HD" i "ÓČKO Black.cz" -> "ockoblack" */
+fun simpleName(name: String): String {
+    val plain = Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD).replace(ACCENTS, "")
+        .replace(DOMAIN, "").replace("+", " plus ").replace("&", " and ")
+    val words = plain.split(WORDS).filter { it.isNotEmpty() }
+    return words.filter { it !in IGNORED }.ifEmpty { words }.joinToString("")
+}
+
+/** Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to]. */
+fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
     val out = HashMap<String, ArrayList<Programme>>()
+    val names = HashMap<String, HashSet<String>>()      // id -> zjednodušené názvy
+    fun wanted(id: String) = id in ids || simpleName(id) in titles || names[id].orEmpty().any { it in titles }
     val handler = object : DefaultHandler() {
         var id: String? = null
         var start = 0L
@@ -30,14 +53,20 @@ fun parseXmltv(file: File, wanted: Set<String>, from: Long, to: Long): Epg {
         var desc = ""
         val text = StringBuilder()
         var reading = false
+        var channel: String? = null
+        val known = HashMap<String, Boolean>()
 
         override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
             when (nameOf(localName, qName)) {
+                "channel" -> channel = a.getValue("id")?.trim()?.lowercase()
+                "display-name" -> { reading = channel != null; text.setLength(0) }
                 "programme" -> {
                     val ch = a.getValue("channel")?.trim()?.lowercase()
                     start = xmltvTime(a.getValue("start"))
                     end = xmltvTime(a.getValue("stop"))
-                    id = ch?.takeIf { it in wanted && start in 1 until to && (end == 0L || end > from) }
+                    id = ch?.takeIf {
+                        start in 1 until to && (end == 0L || end > from) && known.getOrPut(it) { wanted(it) }
+                    }
                     title = ""
                     desc = ""
                 }
@@ -51,6 +80,8 @@ fun parseXmltv(file: File, wanted: Set<String>, from: Long, to: Long): Epg {
 
         override fun endElement(uri: String?, localName: String?, qName: String?) {
             when (nameOf(localName, qName)) {
+                "display-name" -> channel?.let { names.getOrPut(it) { HashSet() } += simpleName(text.toString()) }
+                "channel" -> channel = null
                 "title" -> if (reading && title.isEmpty()) title = text.trim().toString().take(300)
                 "desc" -> if (reading && desc.isEmpty()) desc = text.trim().toString().take(2000)
                 "programme" -> {
@@ -65,7 +96,14 @@ fun parseXmltv(file: File, wanted: Set<String>, from: Long, to: Long): Epg {
         override fun resolveEntity(publicId: String?, systemId: String?) = InputSource(StringReader(""))
     }
     openPlain(file).use { SAXParserFactory.newInstance().newSAXParser().parse(it, handler) }
-    return out.mapValues { (_, list) -> tidy(list, from) }.filterValues { it.isNotEmpty() }
+    val programmes = out.mapValues { (_, list) -> tidy(list, from) }.filterValues { it.isNotEmpty() }
+    // stejný název u více kanálů: vyhraje ten s více pořady
+    val byName = HashMap<String, String>()
+    for (id in programmes.keys.sortedBy { programmes.getValue(it).size }) {
+        byName[simpleName(id)] = id
+        names[id]?.forEach { byName[it] = id }
+    }
+    return Epg(programmes, byName)
 }
 
 /** Seřadí, vyhodí duplicity a doplní chybějící konec začátkem dalšího pořadu. */
@@ -104,11 +142,16 @@ internal fun xmltvTime(value: String?): Long {
     }
 }
 
+private const val FORMAT = 0x4D545632        // při změně formátu se stará uložená data zahodí
+
 fun saveEpg(epg: Epg, file: File) {
     val tmp = File(file.path + ".tmp")
     DataOutputStream(tmp.outputStream().buffered()).use { o ->
-        o.writeInt(epg.size)
-        for ((id, list) in epg) {
+        o.writeInt(FORMAT)
+        o.writeInt(epg.names.size)
+        for ((name, id) in epg.names) { o.writeUTF(name); o.writeUTF(id) }
+        o.writeInt(epg.programmes.size)
+        for ((id, list) in epg.programmes) {
             o.writeUTF(id)
             o.writeInt(list.size)
             for (p in list) {
@@ -121,13 +164,16 @@ fun saveEpg(epg: Epg, file: File) {
 
 fun readEpg(file: File): Epg = try {
     DataInputStream(file.inputStream().buffered()).use { i ->
-        buildMap {
+        check(i.readInt() == FORMAT)
+        val names = buildMap { repeat(i.readInt()) { put(i.readUTF(), i.readUTF()) } }
+        val programmes = buildMap {
             repeat(i.readInt()) {
                 val id = i.readUTF()
                 put(id, List(i.readInt()) { Programme(i.readLong(), i.readLong(), i.readUTF(), i.readUTF()) })
             }
         }
+        Epg(programmes, names)
     }
 } catch (e: Exception) {
-    emptyMap()
+    Epg.EMPTY
 }

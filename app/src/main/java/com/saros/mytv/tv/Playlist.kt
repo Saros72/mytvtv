@@ -14,7 +14,7 @@ data class Channel(
     val catchupSource: String? = null
 )
 
-const val NO_GROUP = "Ostatní"
+const val NO_GROUP = ""        // kanály bez kategorie, na obrazovce „Ostatní“
 
 private val ATTR = Regex("""([\w-]+)="([^"]*)"""")
 
@@ -60,16 +60,25 @@ private fun titleOf(line: String): String {
     return ""
 }
 
-/** Stáhne soubor; přesměrování řeší sama, systém nepřejde mezi http a https. */
-fun download(address: String, target: File) {
+/** Značky verze souboru na serveru, podle nich se pozná, že se nezměnil. */
+data class Version(val etag: String?, val modified: String?)
+
+/**
+ * Stáhne soubor; přesměrování řeší sama, systém nepřejde mezi http a https.
+ * Se zadanou [known] vrátí null, když se soubor na serveru od té doby nezměnil.
+ */
+fun download(address: String, target: File, known: Version? = null): Version? {
     var url = URL(address)
     repeat(6) {
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
         c.instanceFollowRedirects = false
+        known?.etag?.let { c.setRequestProperty("If-None-Match", it) }
+        known?.modified?.let { c.setRequestProperty("If-Modified-Since", it) }
         try {
             val code = c.responseCode
+            if (code == 304 && known != null) return null
             val location = c.getHeaderField("Location")
             if (code in 300..399 && location != null) {
                 url = URL(url, location)
@@ -77,10 +86,10 @@ fun download(address: String, target: File) {
             }
             if (code != 200) throw IOException("HTTP $code")
             c.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
-            return
+            return Version(c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"))
         } finally {
             c.disconnect()
         }
     }
-    throw IOException("Příliš mnoho přesměrování")
+    throw IOException("too many redirects")
 }

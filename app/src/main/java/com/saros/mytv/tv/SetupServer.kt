@@ -26,6 +26,7 @@ fun localIp(): String? = try {
  * Bez kódu z TV nejde nic uložit a stránka neukáže ani uložené adresy.
  */
 class SetupServer(
+    private val text: (Int) -> String,         // texty v jazyce TV
     private val code: () -> String,
     private val newCode: () -> Unit,
     private val saved: () -> Pair<String, String>,
@@ -80,31 +81,31 @@ class SetupServer(
         val e = f["epg"].orEmpty().trim()
         if (f["k"].orEmpty().trim() != code()) {
             if (wrong.incrementAndGet() % 5 == 0) newCode()      // proti zkoušení kódů
-            return form(p, e, "", "Nesprávný kód, opište ho z obrazovky TV.")
+            return form(p, e, "", text(R.string.form_bad_code))
         }
-        if (p.isEmpty()) return form(p, e, code(), "Zadejte adresu playlistu.")
+        if (p.isEmpty()) return form(p, e, code(), text(R.string.form_no_playlist))
         val error = submit(p, e)
         return if (error != null) form(p, e, code(), error)
-        else page("<h1>Hotovo</h1><p>Kanály se spustily na TV." +
-            (if (e.isEmpty()) "" else " EPG se stahuje na pozadí.") + " Stránku můžete zavřít.</p>")
+        else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
+            if (e.isEmpty()) "" else "<p>${text(R.string.form_done_epg)}</p>")
     }
 
     private fun form(playlist: String, epg: String, k: String, error: String?) = page(
         """
-        <h1>Nastavení TV</h1>
+        <h1>${text(R.string.form_title)}</h1>
         ${if (error != null) "<p class=e>${esc(error)}</p>" else ""}
-        <form method=post action="/" onsubmit="b.disabled=true;b.textContent='Načítám…'">
-        <label>Playlist (M3U)<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(playlist)}"></label>
-        <label>EPG (XMLTV), nepovinné<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(epg)}"></label>
-        <label>Kód z obrazovky TV<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
-        <button id=b>Uložit a spustit</button>
+        <form method=post action="/" onsubmit="b.disabled=true;b.textContent='${text(R.string.form_saving)}'">
+        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(playlist)}"></label>
+        <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(epg)}"></label>
+        <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
+        <button id=b>${text(R.string.save)}</button>
         </form>
         """.trimIndent()
     )
 
     private fun page(content: String) = """
-        <!doctype html><html lang=cs><meta charset=utf-8>
-        <meta name=viewport content="width=device-width,initial-scale=1"><title>Nastavení TV</title>
+        <!doctype html><html><meta charset=utf-8>
+        <meta name=viewport content="width=device-width,initial-scale=1"><title>${text(R.string.form_title)}</title>
         <style>
         body{margin:0;padding:24px;background:#141922;color:#fff;font:16px system-ui,sans-serif}
         h1{color:#02d9c5;font-size:24px;margin:0 0 20px}label{display:block;margin:0 0 18px;color:#b9c0ca}

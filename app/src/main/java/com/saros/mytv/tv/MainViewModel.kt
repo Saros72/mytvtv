@@ -39,7 +39,7 @@ private const val NUMBER_DIGITS = 5
 private const val DAY_MS = 24 * 3600_000L
 private const val HOUR_MS = 3600_000L
 
-const val FAVORITES = "Oblíbené"
+const val FAVORITES = "*favorites*"      // nesplete se s kategorií z playlistu
 
 private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
 private val KEYS = setOf(
@@ -74,7 +74,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var playlistError by mutableStateOf<String?>(null)
         private set
-    var epg by mutableStateOf<Epg>(emptyMap())
+    var guide by mutableStateOf<Map<Channel, List<Programme>>>(emptyMap())      // program kanálů z playlistu
         private set
     var epgStatus by mutableStateOf<String?>(null)
         private set
@@ -103,6 +103,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var info by mutableStateOf(Info.NONE)
         private set
     val detailScroll = ScrollState(0)
+    var detailTarget by mutableIntStateOf(0)                // kam se má popis posunout (px)
+        private set
     var toolsOpen by mutableStateOf(false)
         private set
     var tool by mutableStateOf(Tool.CLOCK)                  // označená ikona
@@ -132,7 +134,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var okJob: Job? = null
     private var clockJob: Job? = null
     private var epgJob: Job? = null
+    private var epg = Epg.EMPTY
+    private var epgLoaded = false       // uložené EPG už je přečtené
     private var epgTried = 0L
+    private var playlistChecked = 0L
     private var server: SetupServer? = null
 
     val player: ExoPlayer = ExoPlayer.Builder(app, TunedMediaSourceFactory(app))
@@ -175,30 +180,74 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         })
         if (playlistUrl.isEmpty()) setupOpen = true
-        else viewModelScope.launch { load(playlistUrl, epgUrl, fresh = false) }
+        else viewModelScope.launch { startSaved() }
     }
+
+    private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
     // --- playlist ---
 
-    /** Načte a uloží playlist. Vrací text chyby, null = v pořádku. */
-    private suspend fun load(playlistInput: String, epgInput: String, fresh: Boolean): String? {
-        if (loading) return "Playlist se právě načítá."
+    /** Spustí hned uložený playlist a na pozadí zkontroluje, jestli není na serveru nový. */
+    private suspend fun startSaved() {
+        val saved = withContext(Dispatchers.IO) { readPlaylist(playlistFile) }
+        if (saved.isEmpty()) {
+            epgLoaded = true
+            load(playlistUrl, epgUrl)
+            return
+        }
+        useChannels(saved)
+        epg = withContext(Dispatchers.IO) { readEpg(epgFile) }
+        epgLoaded = true
+        updateGuide()
+        refresh()
+    }
+
+    /** Kontrola playlistu a EPG. Hraný kanál běží dál, pokud v novém playlistu zůstal. */
+    private suspend fun refresh() {
+        playlistChecked = System.currentTimeMillis()
+        try {
+            val list = withContext(Dispatchers.IO) { fetchPlaylist(playlistUrl) }
+            if (list != channels && !loading) replaceChannels(list)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e      // jinak hraje dál uložený playlist
+        }
+        updateEpg(force = false, check = true)
+    }
+
+    private suspend fun replaceChannels(list: List<Channel>) {
+        val playing = channels.getOrNull(current)
+        val before = channels.getOrNull(previous)
+        listOpen = false
+        channels = list
+        previous = list.indexOfFirst { it.uri == before?.uri }
+        val same = list.indexOfFirst { it.uri == playing?.uri }
+        if (same >= 0) {
+            current = same
+            if (current !in indexesOf(activeGroup)) activeGroup = list[same].group
+        } else {
+            current = -1
+            play(list.indexOfFirst { it.title == playing?.title }.coerceAtLeast(0))
+        }
+        updateGuide()
+    }
+
+    /** Načte a uloží nově zadaný playlist. Vrací text chyby, null = v pořádku. */
+    private suspend fun load(playlistInput: String, epgInput: String): String? {
+        if (loading) return text(R.string.error_busy)
         val url = withScheme(playlistInput)
         loading = true
         playlistError = null
         try {
             val list = withContext(Dispatchers.IO) { fetchPlaylist(url) }
+            playlistChecked = System.currentTimeMillis()
             prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).apply()
-            useChannels(list, fresh)
+            useChannels(list)
+            updateGuide()
+            updateEpg(force = true)
         } catch (e: Exception) {
-            // server zrovna neodpovídá: použije se naposledy stažený playlist
-            val saved = if (url == playlistUrl && channels.isEmpty())
-                withContext(Dispatchers.IO) { readPlaylist(playlistFile) } else emptyList()
-            if (saved.isNotEmpty()) useChannels(saved, fresh)
-            else {
-                playlistError = "Playlist se nepodařilo načíst (${e.message ?: e.javaClass.simpleName})"
-                openSetup()
-            }
+            if (e is CancellationException) throw e
+            playlistError = text(R.string.error_playlist, e.message ?: e.javaClass.simpleName)
+            openSetup()
         } finally {
             loading = false
         }
@@ -212,14 +261,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Záložní zadání ovladačem. */
     fun submit(playlist: String, epg: String) {
-        if (playlist.isNotBlank()) viewModelScope.launch { load(playlist, epg, fresh = true) }
+        if (playlist.isNotBlank()) viewModelScope.launch { load(playlist, epg) }
     }
 
     private fun fetchPlaylist(url: String): List<Channel> {
         val tmp = File(playlistFile.path + ".tmp")
         download(url, tmp)
         val list = readPlaylist(tmp)
-        if (list.isEmpty()) throw IOException("nejsou v něm žádné kanály")
+        if (list.isEmpty()) throw IOException(text(R.string.error_no_channels))
         tmp.renameTo(playlistFile)
         return list
     }
@@ -227,62 +276,87 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun readPlaylist(file: File): List<Channel> =
         if (file.exists()) file.useLines { parseM3u(it) } else emptyList()
 
-    private fun useChannels(list: List<Channel>, fresh: Boolean) {
+    private fun useChannels(list: List<Channel>) {
         val last = prefs.getString("lastUri", null)
         channels = list
         previous = -1
+        current = -1
         activeGroup = prefs.getString("lastGroup", null) ?: ""
         closeSetup()
         listOpen = false
         play(list.indexOfFirst { it.uri == last }.coerceAtLeast(0))
-        viewModelScope.launch {
-            if (!fresh) {
-                epg = withContext(Dispatchers.IO) { readEpg(epgFile) }
-                if (epg.isNotEmpty()) epgStatus = epgSummary()
-            }
-            updateEpg(force = fresh)
-        }
     }
 
     // --- EPG ---
 
-    /** Stáhne EPG jednou denně, po chybě to zkusí znovu za hodinu. */
-    private fun updateEpg(force: Boolean) {
-        val time = System.currentTimeMillis()
-        if (epgUrl.isEmpty()) {
-            if (force) { epgJob?.cancel(); epgFile.delete(); epg = emptyMap(); epgStatus = null }
+    private suspend fun updateGuide() {
+        val list = channels
+        val data = epg
+        guide = withContext(Dispatchers.Default) {
+            buildMap { for (ch in list) data.find(ch)?.let { put(ch, it) } }
+        }
+        epgStatus = if (guide.isEmpty()) null
+            else text(R.string.epg_summary, list.count { it in guide }, list.size)
+    }
+
+    /**
+     * Stáhne EPG hned po zadání nebo když se v playlistu změnily kanály, jinak jednou denně.
+     * [check] se jen zeptá serveru, jestli je soubor novější. Po chybě to zkusí znovu za hodinu.
+     */
+    private fun updateEpg(force: Boolean, check: Boolean = false) {
+        val url = epgUrl
+        if (url.isEmpty()) {
+            if (force) {
+                epgJob?.cancel()
+                epgFile.delete()
+                epg = Epg.EMPTY
+                viewModelScope.launch { updateGuide() }
+            }
             return
         }
-        if (!force) {
-            if (epgJob?.isActive == true || time - epgTried < HOUR_MS) return
-            if (time - epgFile.lastModified() in 0 until DAY_MS) return
-        }
+        val time = System.currentTimeMillis()
+        if (!force && !check && (epgJob?.isActive == true || time - epgTried < HOUR_MS)) return
+        val ids = channels.mapNotNull { it.epgId?.lowercase() }.toSet()
+        val titles = channels.map { simpleName(it.title) }.toSet()
+        val content = "$url ${ids.hashCode()} ${titles.hashCode()}"
+        val changed = force || epg.programmes.isEmpty() || prefs.getString("epgContent", null) != content
+        val known = Version(prefs.getString("epgEtag", null), prefs.getString("epgModified", null))
+            .takeIf { !changed && (it.etag != null || it.modified != null) }
+        val today = time - epgFile.lastModified() in 0 until DAY_MS
+        if (!changed && today && !(check && known != null)) return
+
         epgJob?.cancel()
         epgTried = time
-        epgStatus = "EPG se stahuje…"
-        val wanted = channels.mapNotNull { it.epgId?.lowercase() }.toSet()
+        if (changed) epgStatus = text(R.string.epg_downloading)
         epgJob = viewModelScope.launch {
             try {
-                val data = withContext(Dispatchers.IO) { fetchEpg(epgUrl, wanted, time / 1000) }
-                epg = data
-                epgStatus = epgSummary()
+                val new = withContext(Dispatchers.IO) { fetchEpg(url, known, ids, titles, content) }
+                if (new != null) {
+                    epg = new
+                    updateGuide()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                epgStatus = "EPG se nepodařilo načíst (${e.message ?: e.javaClass.simpleName})"
+                epgStatus = text(R.string.error_epg, e.message ?: e.javaClass.simpleName)
             }
         }
     }
 
-    private fun epgSummary() =
-        "EPG: program má ${channels.count { epg.containsKey(it.epgId?.lowercase()) }} z ${channels.size} kanálů"
-
-    private fun fetchEpg(url: String, wanted: Set<String>, from: Long): Epg {
+    /** null = na serveru je pořád stejný soubor. */
+    private fun fetchEpg(url: String, known: Version?, ids: Set<String>, titles: Set<String>, content: String): Epg? {
         val tmp = File(epgFile.path + ".download")
         try {
-            download(url, tmp)
-            val data = parseXmltv(tmp, wanted, from - 3600, from + 3 * 24 * 3600)
-            if (data.isEmpty()) throw IOException("není v něm žádný kanál z playlistu")
+            val version = download(url, tmp, known)
+            if (version == null) {
+                epgFile.setLastModified(System.currentTimeMillis())
+                return null
+            }
+            val from = System.currentTimeMillis() / 1000
+            val data = parseXmltv(tmp, ids, titles, from - 3600, from + 3 * 24 * 3600)
+            if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
             saveEpg(data, epgFile)
+            prefs.edit().putString("epgContent", content)
+                .putString("epgEtag", version.etag).putString("epgModified", version.modified).apply()
             return data
         } finally {
             tmp.delete()
@@ -291,7 +365,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Právě běžící a následující pořad. */
     fun programmes(channel: Channel): Pair<Programme?, Programme?> {
-        val list = epg[channel.epgId?.lowercase()] ?: return null to null
+        val list = guide[channel] ?: return null to null
         val cur = list.firstOrNull { it.start <= now && now < it.end }
         return cur to list.firstOrNull { it.start >= (cur?.end ?: now) }
     }
@@ -357,14 +431,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() {
         visible = true
-        if (current >= 0) play(current)
+        if (current >= 0) {
+            play(current)
+            if (System.currentTimeMillis() - playlistChecked > HOUR_MS) viewModelScope.launch { refresh() }
+        }
         updateServer()
         clockJob = viewModelScope.launch {
             while (true) {
                 val t = System.currentTimeMillis() / 1000 / 10 * 10     // stačí po 10 s
                 if (t != now) {
                     now = t
-                    if (channels.isNotEmpty()) updateEpg(force = false)
+                    if (epgLoaded && channels.isNotEmpty()) updateEpg(force = false)
                 }
                 delay(1000)
             }
@@ -406,10 +483,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (server != null) return
             newCode()
             val s = SetupServer(
+                text = { text(it) },
                 code = { setupCode },
                 newCode = ::newCode,
                 saved = { playlistUrl to epgUrl },
-                submit = { p, e -> runBlocking(Dispatchers.Main) { load(p, e, fresh = true) } }
+                submit = { p, e -> runBlocking(Dispatchers.Main) { load(p, e) } }
             )
             server = s
             setupAddress = localIp()?.let { "http://$it:${s.port}" }
@@ -456,8 +534,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun showDetail() {
         infoJob?.cancel()
-        detailScroll.dispatchRawDelta(-detailScroll.value.toFloat())
+        resetDetail()
         info = Info.DETAIL
+    }
+
+    fun resetDetail() { detailTarget = 0 }
+
+    /** Stisk posune popis o 3 řádky, držení plynule po menších krocích. */
+    private fun scrollDetail(dir: Int, first: Boolean) {
+        val lines = if (first) 3f else 0.8f
+        val step = (lines * 22 * getApplication<Application>().resources.displayMetrics.scaledDensity).toInt()
+        detailTarget = (detailTarget + dir * step).coerceIn(0, detailScroll.maxValue)
     }
 
     private fun hideInfo() {
@@ -584,7 +671,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when {
             listOpen -> moveList(dir, first)
             toolsOpen || streamInfoOpen -> {}
-            info == Info.DETAIL -> detailScroll.dispatchRawDelta(dir * 60f)
+            info == Info.DETAIL -> scrollDetail(dir, first)
             dir < 0 && first -> if (info == Info.NONE) showInfo() else showDetail()
         }
     }

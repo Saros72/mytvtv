@@ -93,8 +93,15 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             vm.buffering && loaderDue -> Loader(channel.title)
         }
         if (channel != null && !vm.setupOpen) Overlays(vm, channel)
-        if (vm.listOpen) ChannelList(vm)
-        if (vm.epgOpen && channel != null) EpgList(vm, channel)
+        if (vm.peek) Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)),
+            contentAlignment = Alignment.Center
+        ) {
+            val (programme, next) = vm.peekedProgrammes()
+            InfoDetail(vm, programme, next)
+        }
+        else if (vm.listOpen) ChannelList(vm)
+        else if (vm.epgOpen && channel != null) EpgList(vm, channel)
         if (vm.setupOpen) SetupScreen(vm)
         if (lastBack > 0 && vm.info == Info.NONE) Hint(
             stringResource(R.string.press_back_again),

@@ -47,11 +47,8 @@ fun simpleName(name: String): String {
     return words.filter { it !in IGNORED }.ifEmpty { words }.joinToString("")
 }
 
-/**
- * Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to].
- * Popis pořadů, které skončily před [now], se kvůli paměti neukládá.
- */
-fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long, now: Long): Epg {
+/** Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to]. */
+fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
     val out = HashMap<String, ArrayList<Programme>>()
     val names = HashMap<String, HashSet<String>>()      // id -> zjednodušené názvy
     fun wanted(id: String) = id in ids || simpleName(id) in titles || names[id].orEmpty().any { it in titles }
@@ -95,7 +92,7 @@ fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to
                 "title" -> if (reading && title.isEmpty()) title = text.trim().toString().take(300)
                 "desc" -> if (reading && desc.isEmpty()) desc = text.trim().toString().take(2000)
                 "programme" -> {
-                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, if (end in 1..now) "" else desc)) }
+                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, desc)) }
                     id = null
                 }
             }
@@ -152,7 +149,7 @@ internal fun xmltvTime(value: String?): Long {
     }
 }
 
-private const val FORMAT = 0x4D545633        // při změně formátu se stará uložená data zahodí
+private const val FORMAT = 0x4D545634        // při změně formátu se stará uložená data zahodí
 
 fun saveEpg(epg: Epg, file: File) {
     val tmp = File(file.path + ".tmp")

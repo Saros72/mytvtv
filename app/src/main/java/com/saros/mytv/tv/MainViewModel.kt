@@ -50,7 +50,7 @@ private val KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
-    KeyEvent.KEYCODE_MENU
+    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO
 )
 
 private fun digitOf(code: Int): Int? = when (code) {
@@ -144,6 +144,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var epgPos by mutableIntStateOf(0)
         private set
     var epgTop by mutableIntStateOf(0)
+        private set
+
+    var peek by mutableStateOf(false)                           // detail místo seznamu kanálů nebo programu
         private set
 
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
@@ -246,6 +249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val before = channels.getOrNull(previous)
         listOpen = false
         epgOpen = false
+        peek = false
         clearNumber()
         channels = list
         numbers = numbersOf(list)
@@ -384,8 +388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 epgFile.setLastModified(System.currentTimeMillis())
                 return null
             }
-            val data = parseXmltv(tmp, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1),
-                System.currentTimeMillis() / 1000)
+            val data = parseXmltv(tmp, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1))
             if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
             saveEpg(data, epgFile)
             prefs.edit().putString("epgContent", content)
@@ -412,6 +415,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         activeGroup = if (index in indexesOf(group)) group else ch.group
         prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
         epgOpen = false
+        peek = false
         if (!visible) return            // playlist se načetl až po odchodu z aplikace
         failed = false
         buffering = true
@@ -540,6 +544,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun closePanels() {
         listOpen = false
         epgOpen = false
+        peek = false
         toolsOpen = false
         streamInfoOpen = false
         hideInfo()
@@ -551,6 +556,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when {
             setupOpen && current >= 0 -> closeSetup()
             number.isNotEmpty() -> clearNumber()
+            peek -> peek = false
             listOpen -> listOpen = false
             epgOpen -> epgOpen = false
             toolsOpen -> toolsOpen = false
@@ -672,6 +678,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         epgTop = fitTop(epgTop, epgPos, epgItems.size)
     }
 
+    // --- tlačítko INFO ---
+
+    /** Zobrazí nebo schová detail: v seznamu místo něj, jinak se spodním panelem. */
+    private fun toggleDetail() {
+        when {
+            peek -> peek = false
+            listOpen && listItems.isNotEmpty() || epgOpen && epgItems.isNotEmpty() -> {
+                resetDetail()
+                peek = true
+            }
+            listOpen || epgOpen || failed -> {}
+            info == Info.DETAIL -> hideInfo()
+            else -> {
+                closePanels()
+                showDetail()
+            }
+        }
+    }
+
+    /** Pořad označený v seznamu a ten po něm. */
+    fun peekedProgrammes(): Pair<Programme?, Programme?> {
+        if (listOpen) return channels.getOrNull(listItems.getOrElse(listPos) { -1 })?.let { programmes(it) } ?: (null to null)
+        val p = epgItems.getOrNull(epgPos) ?: return null to null
+        return p to guide[channels[current]]?.firstOrNull { it.start >= p.end }
+    }
+
     // --- číslo kanálu ---
 
     /** Kanál k rozepsanému číslu, null = neexistuje. */
@@ -746,6 +778,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             KeyEvent.KEYCODE_CHANNEL_UP -> if (!listOpen && first) switchChannel(1)
             KeyEvent.KEYCODE_CHANNEL_DOWN -> if (!listOpen && first) switchChannel(-1)
             KeyEvent.KEYCODE_MENU -> if (first) openTools()
+            KeyEvent.KEYCODE_INFO -> if (first) toggleDetail()
         }
         return true
     }
@@ -753,6 +786,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Nahoru: spodní panel, podruhé detail. Dolů: program kanálu. V detailu posouvá popis. */
     private fun onVertical(dir: Int, first: Boolean) {
         when {
+            peek -> scrollDetail(dir, first)
             listOpen -> moveList(dir, first)
             epgOpen -> moveEpg(dir)
             toolsOpen || streamInfoOpen -> {}
@@ -766,6 +800,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onHorizontal(dir: Int, first: Boolean) {
         when {
+            peek -> {}
             listOpen -> moveGroup(dir)
             epgOpen -> if (first && epgDay + dir in EPG_DAYS) showEpgDay(epgDay + dir)
             toolsOpen -> tool = Tool.entries[(tool.ordinal + dir + Tool.entries.size) % Tool.entries.size]
@@ -776,6 +811,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun onOk() {
         when {
             number.isNotEmpty() -> confirmNumber()
+            peek -> {}
             listOpen -> {
                 listOpen = false
                 listItems.getOrNull(listPos)?.let {
@@ -796,6 +832,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** V seznamu přidá/odebere oblíbený, na hlavní obrazovce otevře horní panel. */
     private fun onLongOk() {
+        if (peek) return
         if (listOpen) listItems.getOrNull(listPos)?.let { toggleFavorite(it) }
         else if (!epgOpen) openTools()
     }

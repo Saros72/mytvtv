@@ -20,9 +20,16 @@ data class Programme(val start: Long, val end: Long, val title: String, val desc
 /** Pořady podle id kanálu v XMLTV (malými písmeny) a převod zjednodušeného názvu na id. */
 class Epg(val programmes: Map<String, List<Programme>>, val names: Map<String, String>) {
 
-    /** Nejdřív podle tvg-id, jinak podle názvu kanálu. */
-    fun find(channel: Channel): List<Programme>? =
-        channel.epgId?.let { programmes[it.lowercase()] } ?: names[simpleName(channel.title)]?.let { programmes[it] }
+    /** Nejdřív podle tvg-id, potom tvg-name a nakonec podle názvu kanálu. */
+    fun find(channel: Channel): List<Programme>? {
+        val list = channel.epgId?.let { programmes[it.lowercase()] }
+            ?: channel.epgName?.let { byName(it) }
+            ?: byName(channel.title)
+        val shift = (channel.epgShift * 3600).toLong()
+        return if (shift == 0L) list else list?.map { it.copy(start = it.start + shift, end = it.end + shift) }
+    }
+
+    private fun byName(name: String) = names[simpleName(name)]?.let { programmes[it] }
 
     companion object { val EMPTY = Epg(emptyMap(), emptyMap()) }
 }
@@ -40,8 +47,11 @@ fun simpleName(name: String): String {
     return words.filter { it !in IGNORED }.ifEmpty { words }.joinToString("")
 }
 
-/** Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to]. */
-fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
+/**
+ * Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to].
+ * Popis pořadů, které skončily před [now], se kvůli paměti neukládá.
+ */
+fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long, now: Long): Epg {
     val out = HashMap<String, ArrayList<Programme>>()
     val names = HashMap<String, HashSet<String>>()      // id -> zjednodušené názvy
     fun wanted(id: String) = id in ids || simpleName(id) in titles || names[id].orEmpty().any { it in titles }
@@ -85,7 +95,7 @@ fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to
                 "title" -> if (reading && title.isEmpty()) title = text.trim().toString().take(300)
                 "desc" -> if (reading && desc.isEmpty()) desc = text.trim().toString().take(2000)
                 "programme" -> {
-                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, desc)) }
+                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, if (end in 1..now) "" else desc)) }
                     id = null
                 }
             }
@@ -142,7 +152,7 @@ internal fun xmltvTime(value: String?): Long {
     }
 }
 
-private const val FORMAT = 0x4D545632        // při změně formátu se stará uložená data zahodí
+private const val FORMAT = 0x4D545633        // při změně formátu se stará uložená data zahodí
 
 fun saveEpg(epg: Epg, file: File) {
     val tmp = File(file.path + ".tmp")

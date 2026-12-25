@@ -47,4 +47,10 @@
     <string name="form_done">Hotovo</string>
     <string name="form_done_text">Kanály se spustily na TV. Stránku můžete zavřít.</string>
     <string name="form_done_epg">EPG se stahuje na pozadí.</string>
+    <string name="yesterday">včera</string>
+    <string name="today">dnes</string>
+    <string name="tomorrow">zítra</string>
+    <string name="after_tomorrow">pozítří</string>
+    <string name="date_format">d.M.</string>
+    <string name="no_programme">Program není k dispozici</string>
 </resources>

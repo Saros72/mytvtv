@@ -29,6 +29,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
+import java.time.LocalDate
+import java.time.ZoneId
 
 private const val RETRY_MS = 6_000L
 private const val TIMEOUT_MS = 20_000L
@@ -36,7 +38,8 @@ private const val INFO_MS = 5_000L
 private const val LONG_PRESS_MS = 500L
 private const val NUMBER_MS = 2_000L
 private const val NUMBER_DIGITS = 5
-const val LIST_ROWS = 5             // počet viditelných kanálů v seznamu
+const val LIST_ROWS = 5             // počet viditelných řádků v seznamu kanálů i programu
+val EPG_DAYS = -1..2                // včera až pozítří
 private const val DAY_MS = 24 * 3600_000L
 private const val HOUR_MS = 3600_000L
 
@@ -69,7 +72,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val epgFile = File(app.filesDir, "epg.bin")
 
     // playlist a EPG
-    var channels by mutableStateOf<List<Channel>>(emptyList())      // číslo kanálu = pořadí v playlistu od 1
+    var channels by mutableStateOf<List<Channel>>(emptyList())
+        private set
+    var numbers by mutableStateOf<List<Int>>(emptyList())           // čísla kanálů, stejné pořadí jako channels
         private set
     var loading by mutableStateOf(false)
         private set
@@ -129,6 +134,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var listTop by mutableIntStateOf(0)                         // první viditelný řádek
         private set
 
+    // program hraného kanálu
+    var epgOpen by mutableStateOf(false)
+        private set
+    var epgDay by mutableIntStateOf(0)                          // 0 = dnes, -1 = včera
+        private set
+    var epgItems by mutableStateOf<List<Programme>>(emptyList())
+        private set
+    var epgPos by mutableIntStateOf(0)
+        private set
+    var epgTop by mutableIntStateOf(0)
+        private set
+
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
     private var previous = -1           // předchozí hraný kanál (tlačítko 0)
     private var asHls = false
@@ -142,10 +159,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var epg = Epg.EMPTY
     private var epgLoaded = false       // uložené EPG už je přečtené
     private var epgTried = 0L
+    private var playlistEpg: String? = null     // adresa EPG z hlavičky playlistu, když není zadaná vlastní
     private var playlistChecked = 0L
     private var server: SetupServer? = null
 
-    val player: ExoPlayer = ExoPlayer.Builder(app, TunedMediaSourceFactory(app))
+    private val sources = TunedMediaSourceFactory(app)
+    val player: ExoPlayer = ExoPlayer.Builder(app, sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -195,7 +214,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Spustí hned uložený playlist a na pozadí zkontroluje, jestli není na serveru nový. */
     private suspend fun startSaved() {
         val saved = withContext(Dispatchers.IO) { readPlaylist(playlistFile) }
-        if (saved.isEmpty()) {
+        if (saved.channels.isEmpty()) {
             epgLoaded = true
             load(playlistUrl, epgUrl)
             return
@@ -212,7 +231,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playlistChecked = System.currentTimeMillis()
         try {
             val list = withContext(Dispatchers.IO) { fetchPlaylist(playlistUrl) }
-            if (list != channels && !loading) replaceChannels(list)
+            if (!loading) {
+                playlistEpg = list.epgUrl
+                if (list.channels != channels) replaceChannels(list.channels)
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e      // jinak hraje dál uložený playlist
         }
@@ -223,7 +245,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val playing = channels.getOrNull(current)
         val before = channels.getOrNull(previous)
         listOpen = false
+        epgOpen = false
+        clearNumber()
         channels = list
+        numbers = numbersOf(list)
         previous = list.indexOfFirst { it.uri == before?.uri }
         val same = list.indexOfFirst { it.uri == playing?.uri }
         if (same >= 0) {
@@ -269,21 +294,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (playlist.isNotBlank()) viewModelScope.launch { load(playlist, epg) }
     }
 
-    private fun fetchPlaylist(url: String): List<Channel> {
+    private fun fetchPlaylist(url: String): Playlist {
         val tmp = File(playlistFile.path + ".tmp")
         download(url, tmp)
         val list = readPlaylist(tmp)
-        if (list.isEmpty()) throw IOException(text(R.string.error_no_channels))
+        if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
         tmp.renameTo(playlistFile)
         return list
     }
 
-    private fun readPlaylist(file: File): List<Channel> =
-        if (file.exists()) file.useLines { parseM3u(it) } else emptyList()
+    private fun readPlaylist(file: File): Playlist =
+        if (file.exists()) file.useLines { parseM3u(it) } else Playlist(emptyList(), null)
 
-    private fun useChannels(list: List<Channel>) {
+    private fun useChannels(playlist: Playlist) {
+        val list = playlist.channels
         val last = prefs.getString("lastUri", null)
+        playlistEpg = playlist.epgUrl
         channels = list
+        numbers = numbersOf(list)
         previous = -1
         current = -1
         activeGroup = prefs.getString("lastGroup", null) ?: ""
@@ -309,7 +337,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [check] se jen zeptá serveru, jestli je soubor novější. Po chybě to zkusí znovu za hodinu.
      */
     private fun updateEpg(force: Boolean, check: Boolean = false) {
-        val url = epgUrl
+        val url = epgUrl.ifEmpty { playlistEpg ?: "" }
         if (url.isEmpty()) {
             if (force) {
                 epgJob?.cancel()
@@ -322,7 +350,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val time = System.currentTimeMillis()
         if (!force && !check && (epgJob?.isActive == true || time - epgTried < HOUR_MS)) return
         val ids = channels.mapNotNull { it.epgId?.lowercase() }.toSet()
-        val titles = channels.map { simpleName(it.title) }.toSet()
+        val titles = channels.flatMap { listOfNotNull(it.epgName, it.title) }.map { simpleName(it) }.toSet()
         val content = "$url ${ids.hashCode()} ${titles.hashCode()}"
         val changed = force || epg.programmes.isEmpty() || prefs.getString("epgContent", null) != content
         val known = Version(prefs.getString("epgEtag", null), prefs.getString("epgModified", null))
@@ -356,8 +384,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 epgFile.setLastModified(System.currentTimeMillis())
                 return null
             }
-            val from = System.currentTimeMillis() / 1000
-            val data = parseXmltv(tmp, ids, titles, from - 3600, from + 3 * 24 * 3600)
+            val data = parseXmltv(tmp, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1),
+                System.currentTimeMillis() / 1000)
             if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
             saveEpg(data, epgFile)
             prefs.edit().putString("epgContent", content)
@@ -383,6 +411,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         current = index
         activeGroup = if (index in indexesOf(group)) group else ch.group
         prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
+        epgOpen = false
         if (!visible) return            // playlist se načetl až po odchodu z aplikace
         failed = false
         buffering = true
@@ -393,12 +422,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startStream() {
-        val uri = channels.getOrNull(current)?.uri ?: return
+        val channel = channels.getOrNull(current) ?: return
+        val uri = channel.uri
         val mime = when {
             asHls || ".m3u8" in uri -> MimeTypes.APPLICATION_M3U8
             ".mpd" in uri -> MimeTypes.APPLICATION_MPD
             else -> null
         }
+        sources.setHeaders(channel.headers)
         player.setMediaItem(MediaItem.Builder().setUri(uri).setMimeType(mime).build())
         player.prepare()
         player.play()
@@ -508,6 +539,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closePanels() {
         listOpen = false
+        epgOpen = false
         toolsOpen = false
         streamInfoOpen = false
         hideInfo()
@@ -520,6 +552,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             setupOpen && current >= 0 -> closeSetup()
             number.isNotEmpty() -> clearNumber()
             listOpen -> listOpen = false
+            epgOpen -> epgOpen = false
             toolsOpen -> toolsOpen = false
             streamInfoOpen -> streamInfoOpen = false
             info != Info.NONE -> hideInfo()
@@ -574,22 +607,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listGroup = group
         listItems = indexesOf(group)
         listPos = listItems.indexOf(current).coerceAtLeast(0)
-        listTop = listPos                       // hraný kanál nahoře, jako v telefonu
-        fitListTop()
+        listTop = fitTop(listPos, listPos, listItems.size)      // hraný kanál nahoře, jako v telefonu
     }
 
     /** Seznam se posune, až když označení vyjede z viditelných řádků. */
-    private fun fitListTop() {
-        listTop = listTop.coerceIn(listPos - (LIST_ROWS - 1), listPos)
-            .coerceIn(0, (listItems.size - LIST_ROWS).coerceAtLeast(0))
-    }
+    private fun fitTop(top: Int, pos: Int, size: Int): Int =
+        top.coerceIn(pos - (LIST_ROWS - 1), pos).coerceIn(0, (size - LIST_ROWS).coerceAtLeast(0))
 
     /** Na konci seznamu skočí na druhý konec jen novým stiskem, ne držením. */
     private fun moveList(dir: Int, first: Boolean) {
         val next = listPos + dir
         if (next in listItems.indices) listPos = next
         else if (first) listPos = if (next < 0) listItems.lastIndex else 0
-        fitListTop()
+        listTop = fitTop(listTop, listPos, listItems.size)
     }
 
     private fun moveGroup(dir: Int) {
@@ -608,12 +638,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (listItems.isEmpty()) showGroup(own)
             else {
                 listPos = listPos.coerceAtMost(listItems.lastIndex)
-                fitListTop()
+                listTop = fitTop(listTop, listPos, listItems.size)
             }
         }
     }
 
+    // --- program kanálu ---
+
+    /** Začátek dne v místním čase, 0 = dnes. */
+    private fun dayStart(day: Int): Long =
+        LocalDate.now().plusDays(day.toLong()).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+
+    private fun openEpg() {
+        hideInfo()
+        showEpgDay(0)
+        epgOpen = true
+    }
+
+    /** Dnes začíná na běžícím pořadu, ostatní dny od začátku. Pořad přes půlnoc je v obou dnech. */
+    private fun showEpgDay(day: Int) {
+        val from = dayStart(day)
+        val to = dayStart(day + 1)
+        epgDay = day
+        epgItems = guide[channels[current]].orEmpty().filter { it.end > from && it.start < to }
+        epgPos = if (day == 0) epgItems.indexOfFirst { it.end > now }.let { if (it < 0) epgItems.lastIndex else it }
+            .coerceAtLeast(0) else 0
+        epgTop = fitTop(epgPos, epgPos, epgItems.size)
+    }
+
+    private fun moveEpg(dir: Int) {
+        if (epgPos + dir !in epgItems.indices) return
+        epgPos += dir
+        epgTop = fitTop(epgTop, epgPos, epgItems.size)
+    }
+
     // --- číslo kanálu ---
+
+    /** Kanál k rozepsanému číslu, null = neexistuje. */
+    fun typedChannel(): Channel? = number.toIntOrNull()?.let { channels.getOrNull(numbers.indexOf(it)) }
 
     private fun onDigit(d: Int) {
         if (number.isEmpty() && d == 0) {       // 0 = předchozí hraný kanál
@@ -638,7 +700,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun confirmNumber() {
-        val index = number.toInt() - 1
+        val index = numbers.indexOf(number.toInt())
         clearNumber()
         if (index in channels.indices && (index != current || failed)) play(index)
     }
@@ -688,19 +750,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Nahoru: spodní panel, podruhé detail. V detailu nahoru/dolů posouvá popis. */
+    /** Nahoru: spodní panel, podruhé detail. Dolů: program kanálu. V detailu posouvá popis. */
     private fun onVertical(dir: Int, first: Boolean) {
         when {
             listOpen -> moveList(dir, first)
+            epgOpen -> moveEpg(dir)
             toolsOpen || streamInfoOpen -> {}
             info == Info.DETAIL -> scrollDetail(dir, first)
-            dir < 0 && first -> if (info == Info.NONE) showInfo() else showDetail()
+            !first -> {}
+            dir > 0 -> openEpg()
+            info == Info.NONE -> showInfo()
+            else -> showDetail()
         }
     }
 
     private fun onHorizontal(dir: Int, first: Boolean) {
         when {
             listOpen -> moveGroup(dir)
+            epgOpen -> if (first && epgDay + dir in EPG_DAYS) showEpgDay(epgDay + dir)
             toolsOpen -> tool = Tool.entries[(tool.ordinal + dir + Tool.entries.size) % Tool.entries.size]
             first -> switchChannel(dir)
         }
@@ -715,6 +782,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (it != current || failed) play(it, listGroup) else if (it in indexesOf(listGroup)) activeGroup = listGroup
                 }
             }
+            epgOpen -> {}
             toolsOpen -> useTool()
             streamInfoOpen -> streamInfoOpen = false
             failed -> play(current)
@@ -729,7 +797,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** V seznamu přidá/odebere oblíbený, na hlavní obrazovce otevře horní panel. */
     private fun onLongOk() {
         if (listOpen) listItems.getOrNull(listPos)?.let { toggleFavorite(it) }
-        else openTools()
+        else if (!epgOpen) openTools()
     }
 
     private fun openTools() {

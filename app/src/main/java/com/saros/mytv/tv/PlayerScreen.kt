@@ -94,6 +94,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         }
         if (channel != null && !vm.setupOpen) Overlays(vm, channel)
         if (vm.listOpen) ChannelList(vm)
+        if (vm.epgOpen && channel != null) EpgList(vm, channel)
         if (vm.setupOpen) SetupScreen(vm)
         if (lastBack > 0 && vm.info == Info.NONE) Hint(
             stringResource(R.string.press_back_again),
@@ -124,14 +125,14 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
         if (vm.toolsOpen) ToolsPanel(vm.tool, vm.clockOn, Modifier.align(Alignment.TopCenter))
         if (vm.number.isNotEmpty()) NumberPanel(
             vm.number,
-            vm.channels.getOrNull(vm.number.toInt() - 1)?.title,
+            vm.typedChannel()?.title,
             Modifier.align(Alignment.Center)
         )
         // klíč: po přepnutí a každých 10 s se údaje načtou znovu
         if (vm.streamInfoOpen) key(vm.now, vm.buffering) {
             StreamInfoPanel(vm.player, Modifier.align(Alignment.Center))
         }
-        if (vm.info != Info.NONE && !vm.listOpen && !vm.failed) {
+        if (vm.info != Info.NONE && !vm.listOpen && !vm.epgOpen && !vm.failed) {
             val (programme, next) = vm.programmes(channel)
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -139,7 +140,7 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (vm.info == Info.DETAIL) InfoDetail(vm, programme, next)
-                InfoBar(vm.current + 1, channel, channel.uri in vm.favorites, programme, vm.now)
+                InfoBar(vm.numbers[vm.current], channel, channel.uri in vm.favorites, programme, vm.now)
             }
         }
     }

@@ -4,50 +4,100 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 
 data class Channel(
     val title: String,
     val uri: String,
     val group: String,
     val logo: String? = null,
-    val epgId: String? = null,
+    val epgId: String? = null,                      // tvg-id
+    val epgName: String? = null,                    // tvg-name
+    val epgShift: Double = 0.0,                     // tvg-shift (hodiny)
+    val number: Int? = null,                        // tvg-chno
+    val headers: Map<String, String> = emptyMap(),  // User-Agent, Referer
     val catchupSource: String? = null
 )
+
+class Playlist(val channels: List<Channel>, val epgUrl: String?)
 
 const val NO_GROUP = ""        // kanály bez kategorie, na obrazovce „Ostatní“
 
 private val ATTR = Regex("""([\w-]+)="([^"]*)"""")
 
-/** Čte M3U po řádcích: název, group-title (nebo #EXTGRP), tvg-logo, tvg-id, catchup-source. */
-fun parseM3u(lines: Sequence<String>): List<Channel> {
+/** Čte M3U po řádcích. Hodnoty tagů musí být v uvozovkách, neznámé tagy přeskočí. */
+fun parseM3u(lines: Sequence<String>): Playlist {
     val out = ArrayList<Channel>()
+    var header = emptyMap<String, String>()
     var attrs = emptyMap<String, String>()
+    var headers = HashMap<String, String>()
     var title = ""
     var group = ""
     for (raw in lines) {
         val line = raw.trim().removePrefix("\uFEFF")
         when {
+            line.startsWith("#EXTM3U", ignoreCase = true) -> header = attributes(line)
             line.startsWith("#EXTINF", ignoreCase = true) -> {
-                attrs = ATTR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+                attrs = attributes(line)
                 title = titleOf(line)
             }
             line.startsWith("#EXTGRP:", ignoreCase = true) -> group = line.substringAfter(':').trim()
+            line.startsWith("#EXTVLCOPT:", ignoreCase = true) ->
+                headers.add(line.substringAfter(':').substringBefore('='), line.substringAfter('=', ""))
             line.startsWith("#") -> {}
             "://" in line -> {
                 fun attr(name: String) = attrs[name]?.takeIf { it.isNotEmpty() }
+                // zápis z Kodi: http://adresa|User-Agent=…&Referer=…
+                val uri = line.substringBefore('|')
+                for (h in line.substringAfter('|', "").split('&'))
+                    headers.add(h.substringBefore('='), decode(h.substringAfter('=', "")))
+                attrs.forEach { (k, v) -> headers.add(k, v) }
                 out += Channel(
-                    title = title.ifEmpty { attr("tvg-name") ?: line.substringAfterLast('/') },
-                    uri = line,
+                    title = title.ifEmpty { attr("tvg-name") ?: uri.substringAfterLast('/') },
+                    uri = uri,
                     group = attr("group-title") ?: group.ifEmpty { NO_GROUP },
                     logo = attr("tvg-logo"),
                     epgId = attr("tvg-id"),
+                    epgName = attr("tvg-name"),
+                    epgShift = (attr("tvg-shift") ?: header["tvg-shift"])?.toDoubleOrNull() ?: 0.0,
+                    number = attr("tvg-chno")?.toIntOrNull()?.takeIf { it > 0 },
+                    headers = headers,
                     catchupSource = attr("catchup-source")
                 )
-                attrs = emptyMap(); title = ""; group = ""
+                attrs = emptyMap(); headers = HashMap(); title = ""; group = ""
             }
         }
     }
-    return out
+    val epg = (header["url-tvg"] ?: header["x-tvg-url"])?.substringBefore(',')?.trim()?.takeIf { "://" in it }
+    return Playlist(out, epg)
+}
+
+/** %20 a podobně; špatně zapsaná hodnota zůstane, jak je. */
+private fun decode(s: String): String =
+    try { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (e: IllegalArgumentException) { s }
+
+private fun attributes(line: String): Map<String, String> =
+    ATTR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+
+/** http-user-agent, user-agent, http-referrer, referer… -> hlavička pro server se streamem. */
+private fun HashMap<String, String>.add(name: String, value: String) {
+    if (value.isEmpty()) return
+    when (name.trim().lowercase().removePrefix("http-")) {
+        "user-agent" -> put("User-Agent", value.trim())
+        "referrer", "referer" -> put("Referer", value.trim())
+        "origin" -> put("Origin", value.trim())
+    }
+}
+
+/** Čísla kanálů podle tvg-chno. Kde chybí nebo se opakuje, dostane kanál další volné; bez tvg-chno 1, 2, 3… */
+fun numbersOf(channels: List<Channel>): List<Int> {
+    val used = HashSet<Int>()
+    val own = channels.map { ch -> ch.number?.takeIf { used.add(it) } }
+    var last = 0
+    return own.map { n ->
+        last = n ?: generateSequence(last + 1) { it + 1 }.first { used.add(it) }
+        last
+    }
 }
 
 /** Název je za první čárkou mimo uvozovky. */

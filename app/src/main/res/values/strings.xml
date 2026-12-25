@@ -48,4 +48,10 @@
     <string name="form_done">Done</string>
     <string name="form_done_text">The channels are now playing on the TV. You can close this page.</string>
     <string name="form_done_epg">The EPG is downloading in the background.</string>
+    <string name="yesterday">yesterday</string>
+    <string name="today">today</string>
+    <string name="tomorrow">tomorrow</string>
+    <string name="after_tomorrow">in two days</string>
+    <string name="date_format">d MMM</string>
+    <string name="no_programme">No programme guide available</string>
 </resources>

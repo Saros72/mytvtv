@@ -30,6 +30,23 @@ import androidx.compose.ui.unit.sp
 /** Seznam kanálů. Výběr (listPos) i posun (listTop) drží MainViewModel, klávesy zpracuje onKey. */
 @Composable
 fun ChannelList(vm: MainViewModel) {
+    ListPanel(groupTitle(vm.listGroup)) {
+        Rows(vm, rowHeight = if (vm.guide.isEmpty()) 52.dp else ROW_HEIGHT)      // bez EPG stačí název
+    }
+}
+
+val ROW_HEIGHT = 70.dp
+
+/** Panel uprostřed s hlavičkou ‹ název ›, společný pro kanály a program. */
+@Composable
+fun ListPanel(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: Color = Color.White,
+    left: Boolean = true,
+    right: Boolean = true,
+    content: @Composable () -> Unit
+) {
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)),
@@ -38,20 +55,29 @@ fun ChannelList(vm: MainViewModel) {
         Column(
             modifier = Modifier.width(460.dp).clip(shape).background(PanelBg).border(1.dp, CardActive, shape)
         ) {
-            // ‹  kategorie  ›
             Row(
                 modifier = Modifier.fillMaxWidth().background(TopBar).padding(horizontal = 20.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("‹", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
-                Text(groupTitle(vm.listGroup), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-                Text("›", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                Arrow("‹", left)
+                Column(
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, color = subtitleColor, fontSize = 14.sp, maxLines = 1)
+                }
+                Arrow("›", right)
             }
-            Rows(vm, rowHeight = if (vm.guide.isEmpty()) 52.dp else 70.dp)      // bez EPG stačí název
+            content()
         }
     }
+}
+
+@Composable
+private fun Arrow(glyph: String, visible: Boolean) {
+    Text(glyph, color = if (visible) Color.White else Color.Transparent, fontSize = 28.sp, fontWeight = FontWeight.Light)
 }
 
 /** Jen viditelné řádky, bez animací: každý stisk se projeví hned. */
@@ -63,7 +89,7 @@ private fun Rows(vm: MainViewModel, rowHeight: Dp) {
             val index = items[pos]
             val channel = vm.channels[index]
             ChannelRow(
-                number = index + 1,
+                number = vm.numbers[index],
                 title = channel.title,
                 favorite = channel.uri in vm.favorites,
                 playing = index == vm.current,

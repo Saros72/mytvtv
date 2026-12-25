@@ -18,10 +18,8 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 @UnstableApi
 class TunedMediaSourceFactory(context: Context) : MediaSource.Factory {
 
-    private val data = DefaultDataSource.Factory(
-        context,
-        DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-    )
+    private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    private val data = DefaultDataSource.Factory(context, http)
     private val default = DefaultMediaSourceFactory(data)
     private val hls = HlsMediaSource.Factory(data)
         .setExtractorFactory(
@@ -31,6 +29,9 @@ class TunedMediaSourceFactory(context: Context) : MediaSource.Factory {
                 false
             )
         )
+
+    /** Hlavičky z playlistu pro právě spouštěný kanál. */
+    fun setHeaders(headers: Map<String, String>) { http.setDefaultRequestProperties(headers) }
 
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory {
         default.setDrmSessionManagerProvider(provider)

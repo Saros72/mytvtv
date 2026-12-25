@@ -8,4 +8,5 @@ val PanelBg = Color(0xE6141922)
 val TopBar = Color(0xCC2A3A52)
 val CardBg = Color(0xCC1E2530)
 val CardActive = Color(0xCC2A3A52)
+val StarColor = Color(0xFFFFD54A)
 val ErrorRed = Color(0xFFE05555)      // světlejší než v telefonu, na TV je tmavě červená špatně čitelná

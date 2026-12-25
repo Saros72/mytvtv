@@ -31,7 +31,7 @@ class SetupServer(
     private val saved: () -> Pair<String, String>,
     private val submit: (playlist: String, epg: String) -> String?      // vrací chybu, null = v pořádku
 ) {
-    private val socket = try { ServerSocket(8080) } catch (e: Exception) { ServerSocket(0) }
+    private val socket = try { ServerSocket(8585) } catch (e: Exception) { ServerSocket(0) }
     val port: Int get() = socket.localPort
     private val wrong = AtomicInteger()
 
@@ -85,7 +85,8 @@ class SetupServer(
         if (p.isEmpty()) return form(p, e, code(), "Zadejte adresu playlistu.")
         val error = submit(p, e)
         return if (error != null) form(p, e, code(), error)
-        else page("<h1>Hotovo</h1><p>Kanály se spustily na TV. Stránku můžete zavřít.</p>")
+        else page("<h1>Hotovo</h1><p>Kanály se spustily na TV." +
+            (if (e.isEmpty()) "" else " EPG se stahuje na pozadí.") + " Stránku můžete zavřít.</p>")
     }
 
     private fun form(playlist: String, epg: String, k: String, error: String?) = page(

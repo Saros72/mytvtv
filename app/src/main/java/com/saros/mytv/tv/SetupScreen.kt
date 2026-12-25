@@ -3,6 +3,7 @@ package com.saros.mytv.tv
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
@@ -52,18 +54,23 @@ fun SetupScreen(vm: MainViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xF2141922))
-            .padding(horizontal = 72.dp, vertical = 40.dp)
+            .padding(horizontal = 48.dp, vertical = 27.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (manual) Arrangement.Top else Arrangement.Center
     ) {
         if (manual) ManualForm(vm) else PhoneGuide(vm, onManual = { manual = true })
-        when {
-            vm.loading -> Text("Načítám playlist…", color = Color.White, fontSize = 18.sp,
-                modifier = Modifier.padding(top = 14.dp))
-            vm.playlistError != null -> Text(vm.playlistError ?: "", color = ErrorRed, fontSize = 16.sp,
-                modifier = Modifier.padding(top = 14.dp))
-        }
+        val error = vm.playlistError
+        Text(
+            if (vm.loading) "Načítám playlist…" else error ?: vm.epgStatus ?: " ",
+            color = if (error != null && !vm.loading) ErrorRed else Color.White.copy(alpha = 0.65f),
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp)
+        )
     }
 }
 
+/** Dvě stejně velké karty vedle sebe: QR kód a adresa s kódem. */
 @Composable
 private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
     val address = vm.setupAddress
@@ -71,32 +78,43 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Text("Nastavení z telefonu", color = Teal, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(48.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Text(
+        if (address == null) "TV není připojená k síti. Připojte ji a aplikaci spusťte znovu."
+        else "Telefon musí být ve stejné síti jako TV",
+        color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp)
+    )
+    if (address != null) Row(
+        modifier = Modifier.padding(top = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            if (address == null) {
-                Info("TV není připojená k síti. Připojte ji a aplikaci spusťte znovu.")
-            } else {
-                Info("1. Připojte telefon ke stejné síti jako TV.")
-                Info("2. Naskenujte QR kód, nebo v prohlížeči otevřete:")
-                Text(address, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 22.dp, bottom = 14.dp))
-                Info("3. Zadejte playlist, EPG a tento kód:")
-                Text(vm.setupCode, color = Teal, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 22.dp, bottom = 14.dp))
-            }
-            TvButton("Zadat ovladačem", Modifier.focusRequester(focus), onManual)
+        Card("Naskenujte QR kód") { QrCode("$address/?k=${vm.setupCode}") }
+        Card("Nebo otevřete v prohlížeči") {
+            Text(address, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("a zadejte kód", color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp,
+                modifier = Modifier.padding(top = 22.dp))
+            Text(vm.setupCode, color = Teal, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         }
-        if (address != null) QrCode("$address/?k=${vm.setupCode}")
     }
+    TvButton("Zadat ovladačem", Modifier.padding(top = 22.dp).focusRequester(focus), onManual)
 }
 
 @Composable
-private fun Info(text: String) {
-    Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
+private fun Card(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .size(width = 360.dp, height = 290.dp)
+            .background(CardBg, RoundedCornerShape(16.dp))
+            .border(1.dp, CardActive, RoundedCornerShape(16.dp))
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(title, color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp)
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) { content() }
+    }
 }
 
 @Composable
@@ -104,8 +122,8 @@ private fun QrCode(content: String) {
     val matrix = remember(content) {
         QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
     }
-    Box(modifier = Modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(18.dp)) {
-        Canvas(modifier = Modifier.size(210.dp)) {
+    Box(modifier = Modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp)) {
+        Canvas(modifier = Modifier.size(180.dp)) {
             val cell = floor(size.width / matrix.width)
             val start = (size.width - cell * matrix.width) / 2
             for (y in 0 until matrix.height) for (x in 0 until matrix.width) {

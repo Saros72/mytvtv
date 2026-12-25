@@ -5,10 +5,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
     BackHandler {
         val now = System.currentTimeMillis()
         when {
-            vm.setupOpen && channel != null -> vm.closeSetup()
-            vm.listOpen -> vm.closeList()
+            vm.closeTop() -> {}
             channel == null || now - lastBack < 2000 -> onExit()
             else -> {
                 lastBack = now
@@ -81,9 +81,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             vm.failed -> ErrorPanel(channel.title)
             vm.buffering && loaderDue -> Loader(channel.title)
         }
-        if (channel != null && vm.infoOpen && !vm.listOpen && !vm.setupOpen && !vm.failed) {
-            InfoBar(channel.title, Modifier.align(Alignment.BottomCenter))
-        }
+        if (channel != null && !vm.setupOpen) Overlays(vm, channel)
         if (vm.listOpen) ChannelList(vm)
         if (vm.setupOpen) SetupScreen(vm)
     }
@@ -103,19 +101,33 @@ private fun Loader(title: String) {
     }
 }
 
-/** Spodní panel z telefonu, zatím jen s názvem; pořad přibude s EPG. */
+/** Panely nad obrazem. Okraje 48 × 27 dp, aby je TV neořízla. */
 @Composable
-private fun InfoBar(title: String, modifier: Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    Text(
-        title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        modifier = modifier
-            .padding(horizontal = 48.dp, vertical = 27.dp)
-            .fillMaxWidth()
-            .background(PanelBg, shape)
-            .border(1.dp, CardActive, shape)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-    )
+private fun Overlays(vm: MainViewModel, channel: Channel) {
+    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
+        if (vm.clockOn) ClockPanel(vm.now, Modifier.align(Alignment.TopStart))
+        if (vm.toolsOpen) ToolsPanel(vm.tool, vm.clockOn, Modifier.align(Alignment.TopCenter))
+        if (vm.number.isNotEmpty()) NumberPanel(
+            vm.number,
+            vm.channels.getOrNull(vm.number.toInt() - 1)?.title,
+            Modifier.align(Alignment.TopEnd)
+        )
+        // klíč: po přepnutí a každých 10 s se údaje načtou znovu
+        if (vm.streamInfoOpen) key(vm.now, vm.buffering) {
+            StreamInfoPanel(vm.player, Modifier.align(Alignment.Center))
+        }
+        if (vm.info != Info.NONE && !vm.listOpen && !vm.failed) {
+            val (programme, next) = vm.programmes(channel)
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (vm.info == Info.DETAIL) InfoDetail(vm, programme, next)
+                InfoBar(vm.current + 1, channel, channel.uri in vm.favorites, programme, vm.now, Modifier)
+            }
+        }
+    }
 }
 
 @Composable

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,11 +33,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-private val ROW_HEIGHT = 52.dp
 
 /** Seznam kanálů. Výběr drží MainViewModel (listPos), klávesy zpracuje onKey. */
 @Composable
@@ -67,12 +69,13 @@ fun ChannelList(vm: MainViewModel) {
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(vertical = 6.dp)) {
                 val density = LocalDensity.current
-                val row = with(density) { ROW_HEIGHT.roundToPx() }
+                val rowHeight = if (vm.epg.isEmpty()) 52.dp else 76.dp      // bez EPG stačí název
+                val row = with(density) { rowHeight.roundToPx() }
                 val viewport = with(density) { maxHeight.roundToPx() }
                 // při otevření a změně kategorie je hraný kanál čtvrtý odshora
-                val state = remember(vm.listGroup) { LazyListState((vm.listPos - 3).coerceAtLeast(0)) }
+                val state = remember(vm.listGroup, rowHeight) { LazyListState((vm.listPos - 3).coerceAtLeast(0)) }
                 // označení chodí po obrazovce, seznam se posune až u okraje (řádky mají stejnou výšku)
-                LaunchedEffect(state, vm.listPos) {
+                LaunchedEffect(state, vm.listPos, vm.listItems) {
                     val top = state.firstVisibleItemIndex * row + state.firstVisibleItemScrollOffset
                     val y = vm.listPos * row
                     val delta = when {
@@ -93,10 +96,16 @@ fun ChannelList(vm: MainViewModel) {
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     itemsIndexed(vm.listItems) { pos, index ->
+                        val channel = vm.channels[index]
                         ChannelRow(
-                            title = vm.channels[index].title,
+                            number = index + 1,
+                            title = channel.title,
+                            favorite = channel.uri in vm.favorites,
                             playing = index == vm.current,
-                            selected = pos == vm.listPos
+                            selected = pos == vm.listPos,
+                            height = rowHeight,
+                            programme = if (vm.epg.isEmpty()) null else vm.programmes(channel).first,
+                            now = vm.now
                         )
                     }
                 }
@@ -106,19 +115,40 @@ fun ChannelList(vm: MainViewModel) {
 }
 
 @Composable
-private fun ChannelRow(title: String, playing: Boolean, selected: Boolean) {
+private fun ChannelRow(
+    number: Int,
+    title: String,
+    favorite: Boolean,
+    playing: Boolean,
+    selected: Boolean,
+    height: Dp,
+    programme: Programme?,
+    now: Long
+) {
     val shape = RoundedCornerShape(10.dp)
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT)
+            .height(height)
             .padding(vertical = 3.dp)
             .background(if (selected) CardActive else CardBg, shape)
             .border(2.dp, if (selected) Teal else Color.Transparent, shape)
             .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = if (playing) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, maxLines = 1,
+            modifier = Modifier.width(40.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = if (playing) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (favorite) Star(Modifier.padding(start = 8.dp).size(14.dp))
+            }
+            if (programme != null) {
+                Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ProgressRow(programme, now, if (playing) Teal else Color.White.copy(alpha = 0.5f), 11)
+            }
+        }
     }
 }

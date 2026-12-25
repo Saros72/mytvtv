@@ -18,7 +18,7 @@ main() {
         echo "Žádná změna oproti poslednímu commitu."
     else
         git commit -qm "$(basename "$zip" .zip)"
-        git show --stat --format="Commit: %s" HEAD
+        git --no-pager show --stat --format="Commit: %s" HEAD
     fi
     git push -q origin main
     echo "Pushnuto."

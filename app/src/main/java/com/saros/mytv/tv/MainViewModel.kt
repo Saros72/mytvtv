@@ -36,6 +36,7 @@ private const val INFO_MS = 5_000L
 private const val LONG_PRESS_MS = 500L
 private const val NUMBER_MS = 2_000L
 private const val NUMBER_DIGITS = 5
+const val LIST_ROWS = 5             // počet viditelných kanálů v seznamu
 private const val DAY_MS = 24 * 3600_000L
 private const val HOUR_MS = 3600_000L
 
@@ -102,7 +103,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var info by mutableStateOf(Info.NONE)
         private set
-    val detailScroll = ScrollState(0)
+    var detailScroll by mutableStateOf(ScrollState(0))
+        private set
     var detailTarget by mutableIntStateOf(0)                // kam se má popis posunout (px)
         private set
     var toolsOpen by mutableStateOf(false)
@@ -122,6 +124,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var listItems by mutableStateOf<List<Int>>(emptyList())     // indexy kanálů v zobrazené kategorii
         private set
     var listPos by mutableIntStateOf(0)
+        private set
+    var listTop by mutableIntStateOf(0)                         // první viditelný řádek
         private set
 
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
@@ -538,7 +542,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         info = Info.DETAIL
     }
 
-    fun resetDetail() { detailTarget = 0 }
+    /** Popis začíná vždy nahoře, bez dojíždění z minula. */
+    fun resetDetail() {
+        if (detailTarget == 0 && detailScroll.value == 0) return
+        detailTarget = 0
+        detailScroll = ScrollState(0)
+    }
 
     /** Stisk posune popis o 3 řádky, držení plynule po menších krocích. */
     private fun scrollDetail(dir: Int, first: Boolean) {
@@ -565,6 +574,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listGroup = group
         listItems = indexesOf(group)
         listPos = listItems.indexOf(current).coerceAtLeast(0)
+        listTop = listPos - LIST_ROWS / 2       // hraný kanál uprostřed
+        fitListTop()
+    }
+
+    /** Označený řádek není na kraji, dokud je v seznamu kam pokračovat. */
+    private fun fitListTop() {
+        listTop = listTop.coerceIn(listPos - (LIST_ROWS - 2), listPos - 1)
+            .coerceIn(0, (listItems.size - LIST_ROWS).coerceAtLeast(0))
     }
 
     /** Na konci seznamu skočí na druhý konec jen novým stiskem, ne držením. */
@@ -572,6 +589,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val next = listPos + dir
         if (next in listItems.indices) listPos = next
         else if (first) listPos = if (next < 0) listItems.lastIndex else 0
+        fitListTop()
     }
 
     private fun moveGroup(dir: Int) {
@@ -587,7 +605,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (current !in indexesOf(activeGroup)) activeGroup = own
         if (listGroup == FAVORITES) {
             listItems = indexesOf(FAVORITES)
-            if (listItems.isEmpty()) showGroup(own) else listPos = listPos.coerceAtMost(listItems.lastIndex)
+            if (listItems.isEmpty()) showGroup(own)
+            else {
+                listPos = listPos.coerceAtMost(listItems.lastIndex)
+                fitListTop()
+            }
         }
     }
 

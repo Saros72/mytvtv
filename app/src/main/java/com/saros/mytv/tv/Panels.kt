@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -84,28 +85,38 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Spodní panel: číslo, kanál, pořad a průběh. */
+/** Spodní panel: číslo, kanál, pořad a průběh, vpravo následující pořad. */
 @Composable
-fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, now: Long, modifier: Modifier) {
-    Column(modifier = modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(end = 12.dp))
-            Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (favorite) Star(Modifier.padding(start = 10.dp).size(16.dp))
+fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, next: Programme?, now: Long) {
+    Column(modifier = Modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Column(modifier = Modifier.weight(1.5f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(end = 12.dp))
+                    Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (favorite) Star(Modifier.padding(start = 10.dp).size(16.dp))
+                }
+                Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+            if (next != null) Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+                Text("${hhmm(next.start)}  ${next.title}", color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+            }
         }
-        Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
         ProgressRow(programme, now, Teal, 14, Modifier.padding(top = 6.dp))
     }
 }
 
-/** Detail pořadu nad spodním panelem. Název stojí, delší popis se posouvá nahoru/dolů. */
+/** Detail pořadu nad spodním panelem. Název a následující pořad stojí, posouvá se jen popis. */
 @Composable
 fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
     val scroll = vm.detailScroll
-    LaunchedEffect(vm.detailTarget) { scroll.animateScrollTo(vm.detailTarget, tween(180, easing = LinearOutSlowInEasing)) }
+    LaunchedEffect(scroll, vm.detailTarget) { scroll.animateScrollTo(vm.detailTarget, tween(180, easing = LinearOutSlowInEasing)) }
     LaunchedEffect(programme?.start) { vm.resetDetail() }       // začal další pořad
 
     Column(
@@ -131,12 +142,16 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
             if (programme?.desc.isNullOrEmpty()) Text(stringResource(R.string.no_description),
                 color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp, fontStyle = FontStyle.Italic)
             else Text(programme?.desc ?: "", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, lineHeight = 22.sp)
-            if (next != null) {
-                Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 3.dp))
-                Text(next.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 3.dp))
+        }
+        if (next != null) {
+            Box(modifier = Modifier.padding(top = 12.dp, bottom = 10.dp).fillMaxWidth().height(1.dp)
+                .background(Color.White.copy(alpha = 0.15f)))
+            Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(next.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, maxLines = 1,
+                    modifier = Modifier.padding(start = 14.dp))
             }
         }
     }
@@ -191,14 +206,21 @@ fun ClockPanel(now: Long, modifier: Modifier) {
 /** Rozepsané číslo kanálu s názvem, na který se přepne. */
 @Composable
 fun NumberPanel(number: String, title: String?, modifier: Modifier) {
-    Column(
-        modifier = modifier.width(240.dp).panel().padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        modifier = modifier.widthIn(max = 260.dp).panel(10.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(number, color = Teal, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+        Text(number, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(title ?: stringResource(R.string.no_channel), color = Color.White.copy(alpha = if (title == null) 0.5f else 0.85f),
-            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
     }
+}
+
+/** Krátká zpráva dole uprostřed. */
+@Composable
+fun Hint(text: String, modifier: Modifier) {
+    Text(text, color = Color.White, fontSize = 16.sp,
+        modifier = modifier.panel(22.dp).padding(horizontal = 22.dp, vertical = 10.dp))
 }
 
 @Composable

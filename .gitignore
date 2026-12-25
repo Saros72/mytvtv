@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+*.zip
+*.apk
+*.aab
+*.jks
+*.keystore
+*.b64
+.tv-ip
+build-error.txt
+tv-setup.sh

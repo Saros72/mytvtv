@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -35,9 +36,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +56,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -85,28 +91,22 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Spodní panel: číslo, kanál, pořad a průběh, vpravo následující pořad. */
+/** Spodní panel: číslo, kanál, pořad s délkou a průběh. */
 @Composable
-fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, next: Programme?, now: Long) {
+fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, now: Long) {
     Column(modifier = Modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            Column(modifier = Modifier.weight(1.5f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 12.dp))
-                    Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (favorite) Star(Modifier.padding(start = 10.dp).size(16.dp))
-                }
-                Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-            }
-            if (next != null) Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 6.dp))
-                Text("${hhmm(next.start)}  ${next.title}", color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 12.dp))
+            Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (favorite) Star(Modifier.padding(start = 10.dp).size(16.dp))
+        }
+        Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (programme != null) Text("${(programme.end - programme.start) / 60} min",
+                color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp))
         }
         ProgressRow(programme, now, Teal, 14, Modifier.padding(top = 6.dp))
     }
@@ -116,6 +116,8 @@ fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Program
 @Composable
 fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
     val scroll = vm.detailScroll
+    val line = with(LocalDensity.current) { ceil(DESC_LINE.toPx()).toInt() }
+    SideEffect { vm.detailLine = line }
     LaunchedEffect(scroll, vm.detailTarget) { scroll.animateScrollTo(vm.detailTarget, tween(180, easing = LinearOutSlowInEasing)) }
     LaunchedEffect(programme?.start) { vm.resetDetail() }       // začal další pořad
 
@@ -135,13 +137,14 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
+                .wholeLines(line)
                 .scrollbar(scroll)
                 .padding(end = 18.dp)
                 .verticalScroll(scroll)
         ) {
             if (programme?.desc.isNullOrEmpty()) Text(stringResource(R.string.no_description),
-                color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp, fontStyle = FontStyle.Italic)
-            else Text(programme?.desc ?: "", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, lineHeight = 22.sp)
+                color = Color.White.copy(alpha = 0.5f), style = DESC_STYLE, fontStyle = FontStyle.Italic)
+            else Text(programme?.desc ?: "", color = Color.White.copy(alpha = 0.85f), style = DESC_STYLE)
         }
         if (next != null) {
             Box(modifier = Modifier.padding(top = 12.dp, bottom = 10.dp).fillMaxWidth().height(1.dp)
@@ -155,6 +158,22 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
             }
         }
     }
+}
+
+private val DESC_LINE = 22.sp
+private val DESC_STYLE = TextStyle(
+    fontSize = 16.sp,
+    lineHeight = DESC_LINE,
+    // všechny řádky stejně vysoké, i první a poslední
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+)
+
+/** Výška jen na celé řádky, aby poslední nebyl oříznutý. Platí pro každou velikost písma v systému. */
+private fun Modifier.wholeLines(line: Int) = layout { measurable, constraints ->
+    val height = if (constraints.hasBoundedHeight) (constraints.maxHeight / line).coerceAtLeast(1) * line
+        else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = height))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Posuvník vpravo, jen když se text nevejde. */
@@ -203,16 +222,16 @@ fun ClockPanel(now: Long, modifier: Modifier) {
         modifier = modifier.panel(10.dp).padding(horizontal = 14.dp, vertical = 6.dp))
 }
 
-/** Rozepsané číslo kanálu s názvem, na který se přepne. */
+/** Rozepsané číslo kanálu, pod ním název, na který se přepne. */
 @Composable
 fun NumberPanel(number: String, title: String?, modifier: Modifier) {
-    Row(
-        modifier = modifier.widthIn(max = 260.dp).panel(10.dp).padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier.widthIn(min = 170.dp, max = 320.dp).panel().padding(horizontal = 24.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(number, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(number, color = Teal, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Text(title ?: stringResource(R.string.no_channel), color = Color.White.copy(alpha = if (title == null) 0.5f else 0.85f),
-            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

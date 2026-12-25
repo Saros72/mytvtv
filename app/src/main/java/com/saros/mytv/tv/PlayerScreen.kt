@@ -125,7 +125,7 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
         if (vm.number.isNotEmpty()) NumberPanel(
             vm.number,
             vm.channels.getOrNull(vm.number.toInt() - 1)?.title,
-            Modifier.align(Alignment.TopEnd)
+            Modifier.align(Alignment.Center)
         )
         // klíč: po přepnutí a každých 10 s se údaje načtou znovu
         if (vm.streamInfoOpen) key(vm.now, vm.buffering) {
@@ -139,8 +139,7 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (vm.info == Info.DETAIL) InfoDetail(vm, programme, next)
-                InfoBar(vm.current + 1, channel, channel.uri in vm.favorites, programme,
-                    next.takeIf { vm.info == Info.BAR }, vm.now)
+                InfoBar(vm.current + 1, channel, channel.uri in vm.favorites, programme, vm.now)
             }
         }
     }

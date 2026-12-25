@@ -105,6 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var detailScroll by mutableStateOf(ScrollState(0))
         private set
+    var detailLine = 0                                      // výška řádku popisu (px), nastaví InfoDetail
     var detailTarget by mutableIntStateOf(0)                // kam se má popis posunout (px)
         private set
     var toolsOpen by mutableStateOf(false)
@@ -549,11 +550,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         detailScroll = ScrollState(0)
     }
 
-    /** Stisk posune popis o 3 řádky, držení plynule po menších krocích. */
+    /** Stisk posune popis o 3 řádky, držení po jednom. */
     private fun scrollDetail(dir: Int, first: Boolean) {
-        val lines = if (first) 3f else 0.8f
-        val step = (lines * 22 * getApplication<Application>().resources.displayMetrics.scaledDensity).toInt()
-        detailTarget = (detailTarget + dir * step).coerceIn(0, detailScroll.maxValue)
+        val lines = if (first) 3 else 1
+        detailTarget = (detailTarget + dir * lines * detailLine).coerceIn(0, detailScroll.maxValue)
     }
 
     private fun hideInfo() {
@@ -574,13 +574,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listGroup = group
         listItems = indexesOf(group)
         listPos = listItems.indexOf(current).coerceAtLeast(0)
-        listTop = listPos - LIST_ROWS / 2       // hraný kanál uprostřed
+        listTop = listPos                       // hraný kanál nahoře, jako v telefonu
         fitListTop()
     }
 
-    /** Označený řádek není na kraji, dokud je v seznamu kam pokračovat. */
+    /** Seznam se posune, až když označení vyjede z viditelných řádků. */
     private fun fitListTop() {
-        listTop = listTop.coerceIn(listPos - (LIST_ROWS - 2), listPos - 1)
+        listTop = listTop.coerceIn(listPos - (LIST_ROWS - 1), listPos)
             .coerceIn(0, (listItems.size - LIST_ROWS).coerceAtLeast(0))
     }
 

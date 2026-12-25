@@ -35,6 +35,7 @@ android {
 
     buildTypes {
         debug {
+            isDebuggable = false        // ladicí režim výrazně zpomaluje Compose
             // stejný klíč jako release, aby šel nový debug nainstalovat přes starý
             signingConfigs.findByName("mytv")?.let { signingConfig = it }
         }

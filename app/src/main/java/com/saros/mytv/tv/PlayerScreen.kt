@@ -8,13 +8,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,11 +29,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
     val channel = vm.channels.getOrNull(vm.current)
     val context = LocalContext.current
+
+    // jako v telefonu: načítání se ukáže až po 1,2 s, do té doby zůstává poslední obraz
+    var loaderDue by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.buffering, vm.current) {
+        loaderDue = false
+        if (vm.buffering) {
+            delay(1200)
+            loaderDue = true
+        }
+    }
 
     // Zpět dvakrát do 2 s ukončí aplikaci
     var lastBack by remember { mutableLongStateOf(0L) }
@@ -65,7 +79,10 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         if (!vm.setupOpen) when {
             channel == null -> Loader("Načítám kanály…")
             vm.failed -> ErrorPanel(channel.title)
-            vm.buffering -> Loader(channel.title)
+            vm.buffering && loaderDue -> Loader(channel.title)
+        }
+        if (channel != null && vm.infoOpen && !vm.listOpen && !vm.setupOpen && !vm.failed) {
+            InfoBar(channel.title, Modifier.align(Alignment.BottomCenter))
         }
         if (vm.listOpen) ChannelList(vm)
         if (vm.setupOpen) SetupScreen(vm)
@@ -84,6 +101,21 @@ private fun Loader(title: String) {
                 modifier = Modifier.padding(top = 12.dp))
         }
     }
+}
+
+/** Spodní panel z telefonu, zatím jen s názvem; pořad přibude s EPG. */
+@Composable
+private fun InfoBar(title: String, modifier: Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    Text(
+        title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        modifier = modifier
+            .padding(horizontal = 48.dp, vertical = 27.dp)
+            .fillMaxWidth()
+            .background(PanelBg, shape)
+            .border(1.dp, CardActive, shape)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+    )
 }
 
 @Composable

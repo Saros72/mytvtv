@@ -21,12 +21,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.security.SecureRandom
 
 private const val RETRY_MS = 6_000L
 private const val TIMEOUT_MS = 20_000L
+private const val INFO_MS = 5_000L
 
 private val KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -49,6 +52,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var playlistError by mutableStateOf<String?>(null)
         private set
     val playlistUrl: String get() = prefs.getString("playlist", null) ?: ""
+    val epgUrl: String get() = prefs.getString("epg", null) ?: ""
 
     // přehrávání
     var current by mutableIntStateOf(-1)
@@ -60,6 +64,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // panely
     var setupOpen by mutableStateOf(false)
+        private set
+    var setupAddress by mutableStateOf<String?>(null)       // http://IP:port, null = TV není v síti
+        private set
+    var setupCode by mutableStateOf("")
+        private set
+    var infoOpen by mutableStateOf(false)                   // spodní panel s názvem kanálu
         private set
     var listOpen by mutableStateOf(false)
         private set
@@ -74,6 +84,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var asHls = false
     private var visible = false
     private var timers: Job? = null
+    private var infoJob: Job? = null
+    private var server: SetupServer? = null
 
     val player: ExoPlayer = ExoPlayer.Builder(app, TunedMediaSourceFactory(app))
         .setAudioAttributes(
@@ -85,7 +97,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, 50_000, 2_500, 5_000)
+                .setBufferDurationsMs(15_000, 50_000, 1_000, 2_500)     // start už po 1 s ve vyrovnávací paměti
                 .build()
         )
         .build()
@@ -114,35 +126,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         })
-        if (playlistUrl.isEmpty()) setupOpen = true else loadPlaylist(playlistUrl)
+        if (playlistUrl.isEmpty()) setupOpen = true
+        else viewModelScope.launch { load(playlistUrl, epgUrl) }
     }
 
     // --- playlist ---
 
-    fun loadPlaylist(input: String) {
-        val typed = input.trim()
-        if (typed.isEmpty() || loading) return
-        val url = if ("://" in typed) typed else "http://$typed"
+    /** Načte a uloží playlist. Vrací text chyby, null = v pořádku. */
+    private suspend fun load(playlistInput: String, epgInput: String): String? {
+        if (loading) return "Playlist se právě načítá."
+        val url = withScheme(playlistInput)
         loading = true
         playlistError = null
-        viewModelScope.launch {
-            try {
-                val list = withContext(Dispatchers.IO) { fetchPlaylist(url) }
-                prefs.edit().putString("playlist", url).apply()
-                useChannels(list)
-            } catch (e: Exception) {
-                // server zrovna neodpovídá: použije se naposledy stažený playlist
-                val saved = if (url == playlistUrl && channels.isEmpty())
-                    withContext(Dispatchers.IO) { readPlaylist(playlistFile) } else emptyList()
-                if (saved.isNotEmpty()) useChannels(saved)
-                else {
-                    playlistError = "Playlist se nepodařilo načíst (${e.message ?: e.javaClass.simpleName})"
-                    setupOpen = true
-                }
-            } finally {
-                loading = false
+        try {
+            val list = withContext(Dispatchers.IO) { fetchPlaylist(url) }
+            prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).apply()
+            useChannels(list)
+        } catch (e: Exception) {
+            // server zrovna neodpovídá: použije se naposledy stažený playlist
+            val saved = if (url == playlistUrl && channels.isEmpty())
+                withContext(Dispatchers.IO) { readPlaylist(playlistFile) } else emptyList()
+            if (saved.isNotEmpty()) useChannels(saved)
+            else {
+                playlistError = "Playlist se nepodařilo načíst (${e.message ?: e.javaClass.simpleName})"
+                openSetup()
             }
+        } finally {
+            loading = false
         }
+        return playlistError
+    }
+
+    private fun withScheme(address: String): String {
+        val a = address.trim()
+        return if (a.isEmpty() || "://" in a) a else "http://$a"
+    }
+
+    /** Záložní zadání ovladačem. */
+    fun submit(playlist: String, epg: String) {
+        if (playlist.isNotBlank()) viewModelScope.launch { load(playlist, epg) }
     }
 
     private fun fetchPlaylist(url: String): List<Channel> {
@@ -161,7 +183,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val last = prefs.getString("lastUri", null)
         channels = list
         groups = list.map { it.group }.distinct()
-        setupOpen = false
+        closeSetup()
         listOpen = false
         play(list.indexOfFirst { it.uri == last }.coerceAtLeast(0))
     }
@@ -178,6 +200,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         asHls = false
         startStream()
         startTimers()
+        showInfo()
+    }
+
+    private fun showInfo() {
+        infoOpen = true
+        infoJob?.cancel()
+        infoJob = viewModelScope.launch {
+            delay(INFO_MS)
+            infoOpen = false
+        }
     }
 
     private fun startStream() {
@@ -215,7 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         timers = null
     }
 
-    /** Nahoru/dolů: další/předchozí kanál ve stejné kategorii. */
+    /** Vpravo/vlevo: další/předchozí kanál ve stejné kategorii. */
     private fun switchChannel(dir: Int) {
         val group = channels.getOrNull(current)?.group ?: return
         val items = indexesOf(group)
@@ -225,6 +257,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onStart() {
         visible = true
         if (current >= 0) play(current)
+        updateServer()
     }
 
     /** Žádné přehrávání na pozadí. */
@@ -232,15 +265,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         visible = false
         stopTimers()
         player.stop()
+        updateServer()
     }
 
     override fun onCleared() {
+        server?.stop()
         player.release()
     }
 
     // --- panely a ovladač ---
 
-    fun closeSetup() { setupOpen = false }
+    private fun openSetup() {
+        listOpen = false
+        setupOpen = true
+        updateServer()
+    }
+
+    fun closeSetup() {
+        setupOpen = false
+        playlistError = null
+        updateServer()
+    }
+
+    /** Server pro telefon běží jen při otevřeném nastavení na obrazovce. */
+    private fun updateServer() {
+        if (setupOpen && visible) {
+            if (server != null) return
+            newCode()
+            val s = SetupServer(
+                code = { setupCode },
+                newCode = ::newCode,
+                saved = { playlistUrl to epgUrl },
+                submit = { p, e -> runBlocking(Dispatchers.Main) { load(p, e) } }
+            )
+            server = s
+            setupAddress = localIp()?.let { "http://$it:${s.port}" }
+        } else {
+            server?.stop()
+            server = null
+        }
+    }
+
+    private fun newCode() { setupCode = "%04d".format(SecureRandom().nextInt(10_000)) }
+
     fun closeList() { listOpen = false }
 
     private fun indexesOf(group: String) = channels.indices.filter { channels[it].group == group }
@@ -258,17 +325,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (e.keyCode !in KEYS) return false
         if (e.action != KeyEvent.ACTION_DOWN) return true
         when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> if (listOpen) moveList(-1, first) else if (first) switchChannel(1)
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (listOpen) moveList(1, first) else if (first) switchChannel(-1)
+            KeyEvent.KEYCODE_DPAD_UP -> if (listOpen) moveList(-1, first)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (listOpen) moveList(1, first)
             KeyEvent.KEYCODE_CHANNEL_UP -> if (!listOpen && first) switchChannel(1)
             KeyEvent.KEYCODE_CHANNEL_DOWN -> if (!listOpen && first) switchChannel(-1)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (listOpen) moveGroup(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (listOpen) moveGroup(1)
-            KeyEvent.KEYCODE_MENU -> if (first) {
-                listOpen = false
-                playlistError = null
-                setupOpen = true
-            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (listOpen) moveGroup(-1) else if (first) switchChannel(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (listOpen) moveGroup(1) else if (first) switchChannel(1)
+            KeyEvent.KEYCODE_MENU -> if (first) openSetup()
             else -> if (first) onOk()
         }
         return true

@@ -1,7 +1,10 @@
 package com.saros.mytv.tv
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,12 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 
 private val ROW_HEIGHT = 52.dp
 
@@ -61,10 +66,26 @@ fun ChannelList(vm: MainViewModel) {
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(vertical = 6.dp)) {
-                val state = rememberLazyListState()
-                // vybraný řádek drží uprostřed
-                val offset = with(LocalDensity.current) { ((maxHeight - ROW_HEIGHT) / 2).roundToPx() }
-                LaunchedEffect(vm.listGroup, vm.listPos) { state.scrollToItem(vm.listPos, -offset) }
+                val density = LocalDensity.current
+                val row = with(density) { ROW_HEIGHT.roundToPx() }
+                val viewport = with(density) { maxHeight.roundToPx() }
+                // při otevření a změně kategorie je hraný kanál čtvrtý odshora
+                val state = remember(vm.listGroup) { LazyListState((vm.listPos - 3).coerceAtLeast(0)) }
+                // označení chodí po obrazovce, seznam se posune až u okraje (řádky mají stejnou výšku)
+                LaunchedEffect(state, vm.listPos) {
+                    val top = state.firstVisibleItemIndex * row + state.firstVisibleItemScrollOffset
+                    val y = vm.listPos * row
+                    val delta = when {
+                        y < top -> y - top
+                        y + row > top + viewport -> y + row - top - viewport
+                        else -> 0
+                    }
+                    when {
+                        delta == 0 -> {}
+                        abs(delta) > viewport -> state.scrollToItem(vm.listPos)      // skok na druhý konec
+                        else -> state.animateScrollBy(delta.toFloat(), tween(110, easing = LinearEasing))
+                    }
+                }
 
                 LazyColumn(
                     state = state,

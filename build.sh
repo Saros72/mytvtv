@@ -4,6 +4,13 @@ set -euo pipefail
 
 last_run() { gh run list -w debug.yml -L1 --json databaseId -q '.[0].databaseId // 0'; }
 
+connect() {
+    timeout 15 adb connect "$1" 2>&1 | grep "connected to" && return
+    echo "TV $1 neodpovídá. Zkontroluj, že je zapnutá a že sedí adresa v souboru .tv-ip."
+    echo "Termux musí mít povolené oprávnění Zařízení v okolí."
+    exit 1
+}
+
 main() {
     cd "$(dirname "$(realpath "$0")")"
     command -v adb >/dev/null || { echo "Chybí adb: pkg install android-tools"; exit 1; }
@@ -15,8 +22,11 @@ main() {
         case "$ip" in *:*) ;; *) ip="$ip:5555" ;; esac
         echo "$ip" > .tv-ip
     fi
-    local tv old id out
+    local tv old id apk
     tv=$(cat .tv-ip)
+    apk=~/mytvtv-apk
+    adb start-server
+    connect "$tv"                             # dřív než se čeká na build
 
     old=$(last_run)
     gh workflow run debug.yml --ref main
@@ -36,16 +46,16 @@ main() {
         exit 1
     fi
 
-    out=$(mktemp -d)
-    gh run download "$id" -n debug-apk -D "$out"
-    adb connect "$tv"
-    if ! adb -s "$tv" install -r "$out/app-debug.apk"; then
-        rm -rf "$out"
-        echo "Instalace selhala. Při UPDATE_INCOMPATIBLE (jiný podpis) nejdřív:"
-        echo "adb -s $tv uninstall com.saros.mytv.tv"
+    rm -rf "$apk"
+    gh run download "$id" -n debug-apk -D "$apk"
+    connect "$tv"
+    if ! adb -s "$tv" install -r "$apk/app-debug.apk"; then
+        echo "Instalace selhala, důvod je o řádek výš. APK zůstalo v telefonu, bez nového buildu:"
+        echo "  adb -s $tv install -r $apk/app-debug.apk"
+        echo "Při UPDATE_INCOMPATIBLE (jiný podpis) nejdřív:"
+        echo "  adb -s $tv uninstall com.saros.mytv.tv"
         exit 1
     fi
-    rm -rf "$out"
     echo "Nainstalováno na $tv."
 }
 main "$@"; exit

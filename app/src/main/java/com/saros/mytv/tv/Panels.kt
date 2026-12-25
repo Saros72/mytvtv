@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -100,7 +99,7 @@ fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Program
                 modifier = Modifier.padding(end = 12.dp))
             Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (favorite) Star(Modifier.padding(start = 10.dp).size(16.dp))
+            if (favorite) Star(true, Modifier.padding(start = 10.dp).size(16.dp))
         }
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
@@ -116,7 +115,8 @@ fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Program
 @Composable
 fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
     val scroll = vm.detailScroll
-    val line = with(LocalDensity.current) { ceil(DESC_LINE.toPx()).toInt() }
+    val density = LocalDensity.current
+    val line = with(density) { ceil(DESC_LINE.toPx()).toInt() }
     SideEffect { vm.detailLine = line }
     LaunchedEffect(scroll, vm.detailTarget) { scroll.animateScrollTo(vm.detailTarget, tween(180, easing = LinearOutSlowInEasing)) }
     LaunchedEffect(programme?.start) { vm.resetDetail() }       // začal další pořad
@@ -124,7 +124,6 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
     Column(
         modifier = Modifier
             .fillMaxWidth(0.67f)
-            .heightIn(max = 300.dp)
             .panel()
             .padding(start = 20.dp, top = 14.dp, bottom = 14.dp, end = 14.dp)
     ) {
@@ -136,8 +135,8 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
-                .wholeLines(line)
+                // jen celé řádky, aby poslední nebyl oříznutý při žádné velikosti písma
+                .heightIn(max = with(density) { (line * DESC_ROWS).toDp() })
                 .scrollbar(scroll)
                 .padding(end = 18.dp)
                 .verticalScroll(scroll)
@@ -150,16 +149,15 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
             Box(modifier = Modifier.padding(top = 12.dp, bottom = 10.dp).fillMaxWidth().height(1.dp)
                 .background(Color.White.copy(alpha = 0.15f)))
             Text(stringResource(R.string.up_next), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(next.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, maxLines = 1,
-                    modifier = Modifier.padding(start = 14.dp))
-            }
+            Text(next.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(times(next), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
+                modifier = Modifier.padding(top = 3.dp))
         }
     }
 }
 
+private const val DESC_ROWS = 6         // viditelné řádky popisu
 private val DESC_LINE = 22.sp
 private val DESC_STYLE = TextStyle(
     fontSize = 16.sp,
@@ -167,14 +165,6 @@ private val DESC_STYLE = TextStyle(
     // všechny řádky stejně vysoké, i první a poslední
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 )
-
-/** Výška jen na celé řádky, aby poslední nebyl oříznutý. Platí pro každou velikost písma v systému. */
-private fun Modifier.wholeLines(line: Int) = layout { measurable, constraints ->
-    val height = if (constraints.hasBoundedHeight) (constraints.maxHeight / line).coerceAtLeast(1) * line
-        else constraints.maxHeight
-    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = height))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
 
 /** Posuvník vpravo, jen když se text nevejde. */
 private fun Modifier.scrollbar(state: ScrollState) = drawWithContent {
@@ -321,9 +311,9 @@ private fun bitrate(f: Format): String? {
     }
 }
 
-/** Žlutá hvězdička oblíbeného kanálu. */
+/** Hvězdička: oblíbený žlutá, jinak jen šedý obrys. */
 @Composable
-fun Star(modifier: Modifier) {
+fun Star(favorite: Boolean, modifier: Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val p = Path()
@@ -335,8 +325,9 @@ fun Star(modifier: Modifier) {
             if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
         }
         p.close()
-        drawPath(p, StarColor)
-        drawPath(p, StarColor, style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
+        if (favorite) drawPath(p, StarColor)
+        drawPath(p, if (favorite) StarColor else Color.White.copy(alpha = 0.35f),
+            style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
     }
 }
 

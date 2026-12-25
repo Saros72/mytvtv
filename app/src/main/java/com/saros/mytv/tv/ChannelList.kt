@@ -104,7 +104,7 @@ private fun ChannelRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = if (playing) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (favorite) Star(Modifier.padding(start = 8.dp).size(14.dp))
+                Star(favorite, Modifier.padding(start = 8.dp).size(15.dp))
             }
             if (programme != null) {
                 Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,

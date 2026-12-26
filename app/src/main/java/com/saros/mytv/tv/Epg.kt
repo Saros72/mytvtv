@@ -7,6 +7,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.io.StringReader
 import java.text.Normalizer
 import java.time.LocalDateTime
@@ -14,8 +15,8 @@ import java.time.ZoneOffset
 import java.util.zip.GZIPInputStream
 import javax.xml.parsers.SAXParserFactory
 
-/** Časy jsou unixové sekundy. */
-data class Programme(val start: Long, val end: Long, val title: String, val desc: String)
+/** Časy jsou unixové sekundy. Popis zůstává na disku, [desc] je jeho místo v souboru (0 = nemá), čte ho readDesc. */
+data class Programme(val start: Long, val end: Long, val title: String, val desc: Int)
 
 /** Pořady podle id kanálu v XMLTV (malými písmeny) a převod zjednodušeného názvu na id. */
 class Epg(val programmes: Map<String, List<Programme>>, val names: Map<String, String>) {
@@ -47,8 +48,13 @@ fun simpleName(name: String): String {
     return words.filter { it !in IGNORED }.ifEmpty { words }.joinToString("")
 }
 
-/** Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to]. */
-fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
+/**
+ * Čte XMLTV (i .gz) po částech, nechá si jen kanály z playlistu a pořady mezi [from] a [to].
+ * Popisy rovnou zapisuje do [descs].
+ */
+private fun parseXmltv(
+    file: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long, descs: DataOutputStream
+): Epg {
     val out = HashMap<String, ArrayList<Programme>>()
     val names = HashMap<String, HashSet<String>>()      // id -> zjednodušené názvy
     fun wanted(id: String) = id in ids || simpleName(id) in titles || names[id].orEmpty().any { it in titles }
@@ -92,7 +98,7 @@ fun parseXmltv(file: File, ids: Set<String>, titles: Set<String>, from: Long, to
                 "title" -> if (reading && title.isEmpty()) title = text.trim().toString().take(300)
                 "desc" -> if (reading && desc.isEmpty()) desc = text.trim().toString().take(2000)
                 "programme" -> {
-                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, desc)) }
+                    id?.let { out.getOrPut(it) { ArrayList() }.add(Programme(start, end, title, writeDesc(descs, title, desc))) }
                     id = null
                 }
             }
@@ -149,38 +155,74 @@ internal fun xmltvTime(value: String?): Long {
     }
 }
 
-private const val FORMAT = 0x4D545634        // při změně formátu se stará uložená data zahodí
+private const val FORMAT = 0x4D545635        // při změně formátu se stará uložená data zahodí
 
-fun saveEpg(epg: Epg, file: File) {
-    val tmp = File(file.path + ".tmp")
-    DataOutputStream(tmp.outputStream().buffered()).use { o ->
+// soubor: FORMAT, popisy, kanály s pořady a na konci (4 bajty) místo, kde kanály začínají
+
+/** Zpracuje XMLTV a uloží ho do [target]. Bez jediného pořadu zůstane v [target] původní EPG. */
+fun importEpg(xml: File, target: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
+    val tmp = File(target.path + ".tmp")
+    val epg = DataOutputStream(tmp.outputStream().buffered()).use { o ->
         o.writeInt(FORMAT)
-        o.writeInt(epg.names.size)
-        for ((name, id) in epg.names) { o.writeUTF(name); o.writeUTF(id) }
-        o.writeInt(epg.programmes.size)
-        for ((id, list) in epg.programmes) {
-            o.writeUTF(id)
-            o.writeInt(list.size)
-            for (p in list) {
-                o.writeLong(p.start); o.writeLong(p.end); o.writeUTF(p.title); o.writeUTF(p.desc)
-            }
-        }
+        parseXmltv(xml, ids, titles, from, to, o).also { writeChannels(o, it) }
     }
-    tmp.renameTo(file)
+    if (epg.programmes.isEmpty()) tmp.delete() else tmp.renameTo(target)
+    return epg
+}
+
+/** Před popisem je otisk názvu, aby se po výměně souboru neukázal popis jiného pořadu. */
+private fun writeDesc(o: DataOutputStream, title: String, desc: String): Int {
+    if (desc.isEmpty()) return 0
+    val position = o.size()
+    o.writeInt(title.hashCode())
+    o.writeUTF(desc)
+    return position
+}
+
+private fun writeChannels(o: DataOutputStream, epg: Epg) {
+    val position = o.size()
+    o.writeInt(epg.names.size)
+    for ((name, id) in epg.names) { o.writeUTF(name); o.writeUTF(id) }
+    o.writeInt(epg.programmes.size)
+    for ((id, list) in epg.programmes) {
+        o.writeUTF(id)
+        o.writeInt(list.size)
+        for (p in list) { o.writeLong(p.start); o.writeLong(p.end); o.writeUTF(p.title); o.writeInt(p.desc) }
+    }
+    o.writeInt(position)
 }
 
 fun readEpg(file: File): Epg = try {
-    DataInputStream(file.inputStream().buffered()).use { i ->
-        check(i.readInt() == FORMAT)
+    val position = RandomAccessFile(file, "r").use { f ->
+        check(f.readInt() == FORMAT)
+        f.seek(f.length() - 4)
+        f.readInt()
+    }
+    val input = file.inputStream()
+    DataInputStream(input.buffered()).use { i ->
+        input.channel.position(position.toLong())
         val names = buildMap { repeat(i.readInt()) { put(i.readUTF(), i.readUTF()) } }
         val programmes = buildMap {
             repeat(i.readInt()) {
                 val id = i.readUTF()
-                put(id, List(i.readInt()) { Programme(i.readLong(), i.readLong(), i.readUTF(), i.readUTF()) })
+                put(id, List(i.readInt()) { Programme(i.readLong(), i.readLong(), i.readUTF(), i.readInt()) })
             }
         }
         Epg(programmes, names)
     }
 } catch (e: Exception) {
     Epg.EMPTY
+}
+
+/** Popis jednoho pořadu z uloženého EPG, "" = nemá. */
+fun readDesc(file: File, p: Programme): String {
+    if (p.desc == 0) return ""
+    return try {
+        RandomAccessFile(file, "r").use { f ->
+            f.seek(p.desc.toLong())
+            if (f.readInt() == p.title.hashCode()) f.readUTF() else ""
+        }
+    } catch (e: Exception) {
+        ""
+    }
 }

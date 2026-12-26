@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -90,16 +91,19 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Spodní panel: číslo, kanál, pořad s délkou a průběh. */
+/** Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou ikona tlačítka INFO. */
 @Composable
 fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, now: Long) {
     Column(modifier = Modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 12.dp))
-            Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (favorite) Star(true, Modifier.padding(start = 10.dp).size(16.dp))
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (favorite) Star(true, Modifier.padding(start = 10.dp).size(16.dp))
+            }
+            if (programme != null) InfoIcon(Modifier.padding(start = 24.dp).size(18.dp))
         }
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
@@ -115,6 +119,7 @@ fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Program
 @Composable
 fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
     val scroll = vm.detailScroll
+    val desc = remember(programme) { vm.description(programme) }
     val density = LocalDensity.current
     val line = with(density) { ceil(DESC_LINE.toPx()).toInt() }
     SideEffect { vm.detailLine = line }
@@ -141,9 +146,9 @@ fun InfoDetail(vm: MainViewModel, programme: Programme?, next: Programme?) {
                 .padding(end = 18.dp)
                 .verticalScroll(scroll)
         ) {
-            if (programme?.desc.isNullOrEmpty()) Text(stringResource(R.string.no_description),
+            if (desc.isEmpty()) Text(stringResource(R.string.no_description),
                 color = Color.White.copy(alpha = 0.5f), style = DESC_STYLE, fontStyle = FontStyle.Italic)
-            else Text(programme?.desc ?: "", color = Color.White.copy(alpha = 0.85f), style = DESC_STYLE)
+            else Text(desc, color = Color.White.copy(alpha = 0.85f), style = DESC_STYLE)
         }
         if (next != null) {
             Box(modifier = Modifier.padding(top = 12.dp, bottom = 10.dp).fillMaxWidth().height(1.dp)
@@ -328,6 +333,28 @@ fun Star(favorite: Boolean, modifier: Modifier) {
         if (favorite) drawPath(p, StarColor)
         drawPath(p, if (favorite) StarColor else Color.White.copy(alpha = 0.35f),
             style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
+    }
+}
+
+/** Ikona tlačítka INFO, písmeno i v kruhu. */
+@Composable
+fun InfoIcon(modifier: Modifier) {
+    Canvas(modifier = modifier) { drawInfo(Color.White.copy(alpha = 0.65f)) }
+}
+
+/** Zpětné sledování ⏪, stejná ikona jako v telefonu. */
+@Composable
+fun ReplayIcon(modifier: Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        for (x in listOf(0.05f, 0.5f)) {
+            val p = Path()
+            p.moveTo(w * (x + 0.45f), w * 0.22f)
+            p.lineTo(w * x, w * 0.5f)
+            p.lineTo(w * (x + 0.45f), w * 0.78f)
+            p.close()
+            drawPath(p, Color.White.copy(alpha = 0.8f))
+        }
     }
 }
 

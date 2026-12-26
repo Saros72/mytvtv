@@ -167,7 +167,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var server: SetupServer? = null
 
     private val sources = TunedMediaSourceFactory(app)
-    val player: ExoPlayer = ExoPlayer.Builder(app, sources)
+    val player: ExoPlayer = ExoPlayer.Builder(app, SmoothRenderersFactory(app), sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -388,9 +388,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 epgFile.setLastModified(System.currentTimeMillis())
                 return null
             }
-            val data = parseXmltv(tmp, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1))
+            val data = importEpg(tmp, epgFile, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1))
             if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
-            saveEpg(data, epgFile)
             prefs.edit().putString("epgContent", content)
                 .putString("epgEtag", version.etag).putString("epgModified", version.modified).apply()
             return data
@@ -405,6 +404,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val cur = list.firstOrNull { it.start <= now && now < it.end }
         return cur to list.firstOrNull { it.start >= (cur?.end ?: now) }
     }
+
+    /** Popis se čte z disku, až když se otevře detail. */
+    fun description(p: Programme?): String = if (p == null) "" else readDesc(epgFile, p)
 
     // --- přehrávání ---
 

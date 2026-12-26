@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -131,6 +132,8 @@ private fun ChannelRow(
                 Text(title, color = if (playing) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Star(favorite, Modifier.padding(start = 8.dp).size(15.dp))
+                if (programme != null) InfoIcon(Modifier.padding(start = 10.dp).size(15.dp))
+                else Spacer(Modifier.width(25.dp))      // hvězdičky zůstanou pod sebou
             }
             if (programme != null) {
                 Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,

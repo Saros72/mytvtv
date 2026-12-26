@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,15 +52,16 @@ fun EpgList(vm: MainViewModel, channel: Channel) {
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().height(ROW_HEIGHT * LIST_ROWS)
         ) {
             for (pos in vm.epgTop until (vm.epgTop + LIST_ROWS).coerceAtMost(items.size)) key(items[pos].start) {
-                ProgrammeRow(items[pos], vm.now, selected = pos == vm.epgPos)
+                ProgrammeRow(items[pos], vm.now, selected = pos == vm.epgPos, catchup = channel.catchupSource != null)
             }
         }
     }
 }
 
-/** Běžící pořad tyrkysově, minulé ztlumené. */
+/** Běžící pořad tyrkysově. Minulé jsou ztlumené, pokud nejdou přehrát zpětně. */
 @Composable
-private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean) {
+private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean, catchup: Boolean) {
+    val playable = catchup && p.start <= now
     val running = p.start <= now && now < p.end
     Column(
         modifier = Modifier
@@ -67,12 +70,17 @@ private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean) {
             .padding(vertical = 3.dp)
             .background(if (selected) CardSelected else CardBg, RoundedCornerShape(10.dp))
             .padding(horizontal = 16.dp)
-            .alpha(if (p.end <= now) 0.45f else 1f),
+            .alpha(if (p.end <= now && !playable) 0.45f else 1f),
         verticalArrangement = Arrangement.Center
     ) {
         Text(p.title, color = if (running) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${hhmm(p.start)} – ${hhmm(p.end)}", color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp,
-            modifier = Modifier.padding(top = 3.dp))
+        // ikony jsou u času, aby neubíraly místo názvu
+        Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${hhmm(p.start)} – ${hhmm(p.end)}", color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp,
+                modifier = Modifier.weight(1f))
+            if (playable) ReplayIcon(Modifier.size(18.dp))
+            InfoIcon(Modifier.padding(start = 12.dp).size(15.dp))
+        }
     }
 }

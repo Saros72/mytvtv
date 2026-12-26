@@ -167,7 +167,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var server: SetupServer? = null
 
     private val sources = TunedMediaSourceFactory(app)
-    val player: ExoPlayer = ExoPlayer.Builder(app, SmoothRenderersFactory(app), sources)
+    val player: ExoPlayer = ExoPlayer.Builder(app, sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)

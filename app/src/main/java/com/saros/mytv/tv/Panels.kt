@@ -91,19 +91,17 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou ikona tlačítka INFO. */
+/** Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou hvězdička a ikona tlačítka INFO. */
 @Composable
 fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, now: Long) {
     Column(modifier = Modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 12.dp))
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (favorite) Star(true, Modifier.padding(start = 10.dp).size(16.dp))
-            }
-            if (programme != null) InfoIcon(Modifier.padding(start = 24.dp).size(18.dp))
+            Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (favorite) Star(true, Modifier.padding(start = 12.dp).size(18.dp))
+            if (programme != null) InfoIcon(Modifier.padding(start = 12.dp).size(18.dp))
         }
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,

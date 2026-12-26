@@ -10,8 +10,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-private const val HOLD_MS = 1_500L      // nejdéle, jak starý dekodér čeká na nový obraz
-private const val NEW_FRAMES = 3        // po kolika snímcích nového kanálu se starý dekodér uvolní
+private const val HOLD_MS = 1_500L      // nejdéle, jak starý dekodér čeká na první nový snímek
+private const val SHOWN_MS = 600L       // než se odeslaný snímek opravdu objeví na obrazovce
 
 // dočasně: průběh výměny dekodéru, čte se přes adb logcat -s myTV
 private fun log(text: String) { Log.i("myTV", text) }
@@ -19,7 +19,7 @@ private fun log(text: String) { Log.i("myTV", text) }
 /**
  * Přepnutí mezi H.264 a H.265 bez černé obrazovky. Přehrávač při něm vymění dekodér a box s uvolněním
  * starého smaže i jeho poslední obraz. Starý dekodér se proto jen odpojí od obrazovky a uvolní se,
- * až když kreslí nový.
+ * až když je na obrazovce nový.
  */
 class SmoothRenderersFactory(private val context: Context) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory =
@@ -48,15 +48,17 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
     }
 
     private fun dropHeld() {
-        held?.run { done.countDown(); worker.join() }
+        held?.run { drawn.countDown(); now.countDown(); worker.join() }
         held = null
     }
 
-    /** Odložený dekodér, uvolní se po [done] nebo po [HOLD_MS]. */
+    /** Odložený dekodér. Uvolní se chvíli po prvním novém snímku ([drawn]) nebo hned, když je potřeba místo ([now]). */
     private class Held(codec: MediaCodecAdapter, name: String) {
-        val done = CountDownLatch(1)
+        val drawn = CountDownLatch(1)
+        val now = CountDownLatch(1)
         val worker = thread(name = "old-codec") {
-            val shown = done.await(HOLD_MS, TimeUnit.MILLISECONDS)
+            val shown = drawn.await(HOLD_MS, TimeUnit.MILLISECONDS)
+            if (shown) now.await(SHOWN_MS, TimeUnit.MILLISECONDS)
             try { codec.release() } catch (e: RuntimeException) { }
             log("$name: uvolněn, ${if (shown) "nový už kreslí" else "vypršel čas"}")
         }
@@ -81,9 +83,10 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
 
         override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) {
             codec.releaseOutputBuffer(index, renderTimeStampNs)
-            frames++
-            if (frames == 1 || frames == NEW_FRAMES) log("$name: snímek $frames")
-            if (frames == NEW_FRAMES) held?.done?.countDown()
+            if (++frames == 1) {
+                log("$name: první snímek")
+                held?.drawn?.countDown()
+            }
         }
 
         override fun release() {

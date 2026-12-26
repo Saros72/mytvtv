@@ -53,6 +53,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.Util
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -286,7 +287,11 @@ fun Hint(text: String, modifier: Modifier) {
 /** Zvukové stopy a titulky vedle sebe, použitá stopa tyrkysově. */
 @Composable
 fun TracksPanel(vm: MainViewModel, modifier: Modifier) {
-    val audio = vm.audioTracks.mapIndexed { i, g -> trackName(g, i) }
+    val audio = if (vm.tsAudio.isEmpty()) vm.audioTracks.mapIndexed { i, g -> trackName(g, i) }
+        else vm.tsAudio.mapIndexed { i, t ->
+            val name = languageName(t.language) ?: stringResource(R.string.track, i + 1)
+            "$name, ${if (t.described) stringResource(R.string.audio_description) else t.codec}"
+        }
     val text = listOf(stringResource(R.string.subtitles_off)) + vm.textTracks.mapIndexed { i, g -> trackName(g, i) }
     Row(modifier = modifier.panel().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TrackColumn(vm, 0, stringResource(R.string.audio), audio)
@@ -321,13 +326,18 @@ private fun TrackColumn(vm: MainViewModel, column: Int, title: String, names: Li
 @Composable
 private fun trackName(group: Tracks.Group, index: Int): String {
     val f = group.getTrackFormat(0)
-    val language = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }
-        ?.let { Locale.forLanguageTag(it).displayLanguage }?.replaceFirstChar { it.uppercase() }
-    val name = language ?: f.label ?: stringResource(R.string.track, index + 1)
+    val name = languageName(f.language) ?: f.label ?: stringResource(R.string.track, index + 1)
     if (group.type != C.TRACK_TYPE_AUDIO) return name
     val detail = if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) stringResource(R.string.audio_description)
         else channelsName(f.channelCount)
     return listOfNotNull(name, detail).joinToString(", ")
+}
+
+/** Název jazyka v řeči aplikace, null = neuvedený nebo neznámý kód. */
+private fun languageName(code: String?): String? {
+    val tag = Util.normalizeLanguageCode(code) ?: return null
+    val name = Locale.forLanguageTag(tag).displayLanguage
+    return if (tag == C.LANGUAGE_UNDETERMINED || name.isEmpty() || name == tag) null else name.replaceFirstChar { it.uppercase() }
 }
 
 private fun channelsName(count: Int): String? = when (count) {

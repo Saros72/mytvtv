@@ -3,6 +3,7 @@ package com.saros.mytv.tv
 import android.app.Application
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
@@ -152,6 +153,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var audioTracks by mutableStateOf<List<Tracks.Group>>(emptyList())
         private set
+    var tsAudio by mutableStateOf<List<TsAudio>>(emptyList())      // HLS s více stopami v TS, má přednost před audioTracks
+        private set
+    private var tsActive by mutableIntStateOf(0)
     var textTracks by mutableStateOf<List<Tracks.Group>>(emptyList())      // v panelu je před nimi „Vypnuto“
         private set
     var trackColumn by mutableIntStateOf(0)                 // 0 = zvuk, 1 = titulky
@@ -193,6 +197,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
     private var previous = -1           // předchozí hraný kanál (tlačítko 0)
     private var asHls = false
+    private var streamNo = 0            // pozdní hlášení o stopách z minulého streamu se zahodí
+    private var started = false         // kanál se už od přepnutí rozehrál
     private var archiveStart = 0L       // celý záznam i s rezervou jako čas vysílání (ms)
     private var archiveEnd = 0L
     private var archiveReady = false    // začátek a délka záznamu jsou známé
@@ -215,7 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var server: SetupServer? = null
 
     private val sources = TunedMediaSourceFactory(app)
-    val player: ExoPlayer = ExoPlayer.Builder(app, sources)
+    val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app), sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -240,11 +246,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     stopTimers()
                     buffering = false
                     failed = false
+                    started = true
                     if (archive != null && info == Info.BAR) showInfo()     // 5 s až od chvíle, kdy je vidět obraz
                 } else if (state == Player.STATE_ENDED && archive != null) play(current)     // konec záznamu -> živě
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                // dočasně, čte se přes adb logcat -s myTV
+                for (g in tracks.groups) if (g.type != C.TRACK_TYPE_VIDEO) g.getTrackFormat(0).let {
+                    Log.i("myTV", "stopa typ ${g.type}: ${it.language} ${it.label} ${it.sampleMimeType} přehraje ${g.isSupported}")
+                }
                 fun of(type: Int) = tracks.groups.filter { it.type == type && it.isSupported }
                 audioTracks = of(C.TRACK_TYPE_AUDIO)
                 textTracks = of(C.TRACK_TYPE_TEXT)
@@ -493,6 +504,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!visible) return            // playlist se načetl až po odchodu z aplikace
         failed = false
         buffering = true
+        started = false
+        sources.setReadTracks(true)
+        tsAudio = emptyList()
         // nový kanál začíná s výchozími stopami, zapamatované doplní restoreTrack
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, savedTrack(C.TRACK_TYPE_TEXT) == NO_SUBTITLES).build()
@@ -513,6 +527,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else -> null
         }
         sources.setHeaders(channel.headers)
+        val no = ++streamNo
+        sources.setAudio(savedTrack(C.TRACK_TYPE_AUDIO)) { found, active ->
+            viewModelScope.launch {
+                if (no != streamNo) return@launch
+                val changed = found != tsAudio
+                tsAudio = found
+                tsActive = active
+                Log.i("myTV", "zvuk v TS: ${found.map { it.id }}, hraje $active")     // dočasně
+                if (changed && tracksOpen && trackColumn == 0) showTrackColumn(0)
+            }
+        }
         val item = MediaItem.Builder().setUri(uri).setMimeType(mime).build()
         if (programme == null) player.setMediaItem(item) else player.setMediaItem(item, archivePos)
         player.prepare()
@@ -526,6 +551,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             launch {
                 while (true) {
                     delay(RETRY_MS)
+                    // stream může slibovat stopu, která v něm není, a čekat na ni; podruhé stačí stopy z playlistu
+                    if (!started) sources.setReadTracks(false)
                     startStream()
                 }
             }
@@ -838,11 +865,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- zvuk a titulky ---
 
-    private fun trackRows(column: Int): Int = if (column == 0) audioTracks.size else textTracks.size + 1
+    private fun trackRows(column: Int): Int = when {
+        column == 1 -> textTracks.size + 1
+        tsAudio.isNotEmpty() -> tsAudio.size
+        else -> audioTracks.size
+    }
 
     /** Řádek s právě použitou stopou. */
-    fun activeTrack(column: Int): Int =
-        if (column == 0) audioTracks.indexOfFirst { it.isSelected } else textTracks.indexOfFirst { it.isSelected } + 1
+    fun activeTrack(column: Int): Int = when {
+        column == 1 -> textTracks.indexOfFirst { it.isSelected } + 1
+        tsAudio.isNotEmpty() -> tsActive
+        else -> audioTracks.indexOfFirst { it.isSelected }
+    }
 
     private fun showTrackColumn(column: Int) {
         trackColumn = column
@@ -858,6 +892,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Použije označenou stopu a zapamatuje si ji pro kanál, panel zůstane otevřený. */
     private fun selectTrack() {
+        if (trackColumn == 0 && tsAudio.isNotEmpty()) {
+            selectTsAudio()
+            return
+        }
         val type = if (trackColumn == 0) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
         val tracks = if (trackColumn == 0) audioTracks else textTracks
         val group = tracks.getOrNull(if (trackColumn == 0) trackPos else trackPos - 1)
@@ -866,6 +904,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else "${trackId(group)}#${tracks.filter { trackId(it) == trackId(group) }.indexOf(group)}"
         trackPrefs.edit().putString(trackKey(type), saved).apply()
         applyTrack(type, group)
+    }
+
+    /** Jinou stopu z TS dostane přehrávač jen novým načtením streamu, záznam pokračuje ze stejného místa. */
+    private fun selectTsAudio() {
+        if (trackPos == tsActive) return
+        trackPrefs.edit().putString(trackKey(C.TRACK_TYPE_AUDIO), tsAudio[trackPos].id).apply()
+        tsActive = trackPos
+        updateArchiveTime()
+        buffering = true
+        startStream()
+        startTimers()
     }
 
     private fun trackKey(type: Int) = "$type ${channels.getOrNull(current)?.uri}"

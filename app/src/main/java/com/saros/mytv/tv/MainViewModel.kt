@@ -48,7 +48,7 @@ private const val HOUR_MS = 3600_000L
 
 // posun v záznamu
 private const val SEEK_STEP_MS = 10_000L        // jeden stisk
-private const val SEEK_ALL_MS = 12_000L         // za jak dlouho projede držení celý pořad
+private const val SEEK_ALL_MS = 12_000L         // za jak dlouho projede držení celý záznam
 private const val SEEK_WAIT_MS = 400L           // přehrávač skočí až po posledním puštění šipky
 private const val SEEK_HOLD_MS = 1_500L         // kdyby ovladač puštění neposlal
 private const val SEEK_END_MS = 5_000L          // dál než sem před konec se posunout nedá
@@ -120,6 +120,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var archiveTime by mutableLongStateOf(0L)               // místo v záznamu jako čas vysílání (ms), při posunu cílové
         private set
+    var archiveStart by mutableLongStateOf(0L)              // kraje posuvníku: celý záznam i s rezervou (ms)
+        private set
+    var archiveEnd by mutableLongStateOf(0L)
+        private set
     var paused by mutableStateOf(false)
         private set
 
@@ -176,7 +180,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
     private var previous = -1           // předchozí hraný kanál (tlačítko 0)
     private var asHls = false
-    private var archiveBase = 0L        // čas vysílání, kterým záznam začíná (ms)
     private var archiveReady = false    // začátek a délka záznamu jsou známé
     private var archiveTimed = false    // stream má použitelný čas vysílání
     private var archivePos = 0L         // odkud záznam pokračuje po novém připojení (ms od začátku streamu)
@@ -560,7 +563,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun playArchive(p: Programme) {
         archive = p
         archiveReady = false
-        archiveBase = p.start * 1000
+        archiveStart = p.start * 1000
+        archiveEnd = p.end * 1000
         archivePos = 0
         archiveTime = p.start * 1000
         connect()
@@ -575,11 +579,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             archiveReady = true
             archiveTimed = w.windowStartTimeMs != C.TIME_UNSET && abs(w.windowStartTimeMs - p.start * 1000) <= RESERVE_MS
         }
-        if (!archiveTimed) return
-        archiveBase = w.windowStartTimeMs
-        if (!first) return
-        val offset = p.start * 1000 - archiveBase
-        if (offset > 0 && (w.durationMs == C.TIME_UNSET || offset < w.durationMs)) {
+        if (archiveTimed) archiveStart = w.windowStartTimeMs
+        // stream bez konce může pokračovat dalšími pořady, ty už na posuvník nepatří
+        archiveEnd = if (w.durationMs == C.TIME_UNSET) p.end * 1000
+            else minOf(archiveStart + w.durationMs, p.end * 1000 + RESERVE_MS)
+        val offset = p.start * 1000 - archiveStart
+        if (first && offset > 0 && (w.durationMs == C.TIME_UNSET || offset < w.durationMs)) {
             archivePos = offset
             player.seekTo(offset)
         }
@@ -588,22 +593,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateArchiveTime() {
         if (archive == null || !archiveReady || seekJob != null || player.playbackState != Player.STATE_READY) return
         archivePos = player.currentPosition
-        archiveTime = archiveBase + archivePos
+        archiveTime = archiveStart + archivePos
     }
 
-    /** Stisk posune o 10 s, držení plynule přes celý pořad. Přehrávač skočí až po puštění. */
+    /** Stisk posune o 10 s, držení plynule přes celý záznam. Přehrávač skočí až po puštění. */
     private fun seekArchive(dir: Int, first: Boolean) {
-        val p = archive ?: return
         if (failed || !archiveReady) return
         val time = SystemClock.elapsedRealtime()
         val held = (time - seekFrom).coerceAtMost(200)
         seekFrom = time
         updateArchiveTime()
-        val step = if (first) SEEK_STEP_MS else (p.end - p.start) * 1000 * held / SEEK_ALL_MS
-        val length = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: ((p.end - p.start) * 1000)
-        val last = archiveBase + (length - SEEK_END_MS).coerceAtLeast(0)
-        archiveTime = if (dir < 0) (archiveTime - step).coerceAtLeast(archiveBase)
-            else (archiveTime + step).coerceAtMost(maxOf(last, archiveTime))
+        val step = if (first) SEEK_STEP_MS else (archiveEnd - archiveStart) * held / SEEK_ALL_MS
+        archiveTime = if (dir < 0) (archiveTime - step).coerceAtLeast(archiveStart)
+            else (archiveTime + step).coerceAtMost(maxOf(archiveEnd - SEEK_END_MS, archiveTime))
         if (info != Info.DETAIL) showInfo()
         jumpAfter(SEEK_HOLD_MS)
     }
@@ -613,7 +615,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         seekJob = viewModelScope.launch {
             delay(wait)
             seekJob = null
-            archivePos = archiveTime - archiveBase
+            archivePos = archiveTime - archiveStart
             player.seekTo(archivePos)
         }
     }

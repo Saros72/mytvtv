@@ -56,6 +56,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -91,12 +92,12 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Průběh záznamu s posuvníkem. */
+/** Posuvník přes celý záznam i s rezervou před a za pořadem, na krajích jsou časy záznamu. */
 @Composable
-private fun SeekRow(p: Programme, time: Long, modifier: Modifier) {
-    val progress = ((time - p.start).toFloat() / (p.end - p.start)).coerceIn(0f, 1f)
+private fun SeekRow(start: Long, end: Long, time: Long, modifier: Modifier) {
+    val progress = ((time - start).toFloat() / (end - start).coerceAtLeast(1)).coerceIn(0f, 1f)
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(hhmm(p.start), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+        Text(hhmm(start), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
         Canvas(modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(14.dp)) {
             val y = size.height / 2
             val r = size.height / 2
@@ -106,14 +107,15 @@ private fun SeekRow(p: Programme, time: Long, modifier: Modifier) {
             drawLine(Teal, Offset(w / 2, y), Offset(x, y), w, StrokeCap.Round)
             drawCircle(Teal, r, Offset(x, y))
         }
-        Text(hhmm(p.end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+        Text(hhmm(end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
     }
 }
 
-/** 5:30 nebo 1:05:30 */
+/** 5:30 nebo 1:05:30, před začátkem pořadu -2:30 */
 private fun position(sec: Long): String {
-    val s = sec.coerceAtLeast(0)
-    return if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+    val s = abs(sec)
+    return (if (sec < 0) "-" else "") +
+        if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
 }
 
 /**
@@ -151,7 +153,7 @@ fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
                 (if (archive) "${position(time - programme.start)} / " else "") + "${(programme.end - programme.start) / 60} min",
                 color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp))
         }
-        if (archive && programme != null) SeekRow(programme, time, Modifier.padding(top = 6.dp))
+        if (archive && programme != null) SeekRow(vm.archiveStart / 1000, vm.archiveEnd / 1000, time, Modifier.padding(top = 6.dp))
         else ProgressRow(programme, vm.now, Teal, 14, Modifier.padding(top = 6.dp))
     }
 }
@@ -226,8 +228,6 @@ private fun Modifier.scrollbar(state: ScrollState) = drawWithContent {
     }
 }
 
-private val TOOL_COLORS = listOf(Color(0xFFE53935), Color(0xFF43A047), Color(0xFFFDD835), Color(0xFF1E88E5))
-
 /** Horní panel s ikonami z telefonu (bez Chromecastu) a nápovědou. */
 @Composable
 fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
@@ -250,9 +250,6 @@ fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
                         Tool.HELP -> drawHelp(color)
                     }
                 }
-                // barva tlačítka na ovladači
-                Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(width = 18.dp, height = 3.dp)
-                    .background(TOOL_COLORS[t.ordinal], RoundedCornerShape(2.dp)))
             }
         }
     }

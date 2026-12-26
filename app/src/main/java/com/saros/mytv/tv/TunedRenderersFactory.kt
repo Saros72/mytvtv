@@ -51,6 +51,22 @@ private class TunedVideoRenderer(builder: Builder) : MediaCodecVideoRenderer(bui
         newChannel = true
     }
 
+    // dočasně, čte se přes adb logcat -s myTV
+    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        Log.i("myTV", "obraz: vyprázdnění dekodéru")
+        super.onPositionReset(positionUs, joining)
+    }
+
+    override fun onStarted() {
+        Log.i("myTV", "obraz: běží")
+        super.onStarted()
+    }
+
+    override fun onStopped() {
+        Log.i("myTV", "obraz: stojí")
+        super.onStopped()
+    }
+
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         val result = super.onInputFormatChanged(formatHolder)
         newChannel = false

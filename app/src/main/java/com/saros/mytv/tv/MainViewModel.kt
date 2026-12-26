@@ -222,6 +222,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val sources = TunedMediaSourceFactory(app)
     val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app), sources)
+        // televizi se nehlásí snímková frekvence, pozná si ji sama; při každém hlášení mohla na chvíli zčernat
+        .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -239,6 +241,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                Log.i("myTV", "stav $state (2 načítá, 3 hraje)")       // dočasně
                 if (state == Player.STATE_BUFFERING && !failed) {
                     buffering = true
                     if (timers == null) startTimers()

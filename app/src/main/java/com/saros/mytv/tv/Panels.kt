@@ -335,7 +335,7 @@ private fun trackName(group: Tracks.Group, index: Int): String {
 
 /** Název jazyka v řeči aplikace, null = neuvedený nebo neznámý kód. */
 private fun languageName(code: String?): String? {
-    val tag = Util.normalizeLanguageCode(code) ?: return null
+    val tag = Util.normalizeLanguageCode(code ?: return null)
     val name = Locale.forLanguageTag(tag).displayLanguage
     return if (tag == C.LANGUAGE_UNDETERMINED || name.isEmpty() || name == tag) null else name.replaceFirstChar { it.uppercase() }
 }

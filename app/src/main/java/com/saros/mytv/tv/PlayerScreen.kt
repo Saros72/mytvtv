@@ -135,7 +135,8 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
             vm.typedChannel()?.title,
             Modifier.align(Alignment.Center)
         )
-        if (vm.paused && !vm.buffering && !vm.failed && !vm.listOpen && !vm.epgOpen && !vm.peek && vm.info != Info.DETAIL)
+        if (vm.tracksOpen) TracksPanel(vm, Modifier.align(Alignment.Center))
+        if (vm.paused && !vm.tracksOpen && !vm.buffering && !vm.failed && !vm.listOpen && !vm.epgOpen && !vm.peek && vm.info != Info.DETAIL)
             PauseIcon(Modifier.align(Alignment.Center))
         // klíč: po přepnutí a každých 10 s se údaje načtou znovu
         if (vm.streamInfoOpen) key(vm.now, vm.buffering) {

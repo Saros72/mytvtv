@@ -52,6 +52,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -92,12 +93,12 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Posuvník přes celý záznam i s rezervou před a za pořadem, na krajích jsou časy záznamu. */
+/** Průběh záznamu s posuvníkem. V rezervě před a za pořadem stojí jezdec na kraji. */
 @Composable
-private fun SeekRow(start: Long, end: Long, time: Long, modifier: Modifier) {
-    val progress = ((time - start).toFloat() / (end - start).coerceAtLeast(1)).coerceIn(0f, 1f)
+private fun SeekRow(p: Programme, time: Long, modifier: Modifier) {
+    val progress = ((time - p.start).toFloat() / (p.end - p.start)).coerceIn(0f, 1f)
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(hhmm(start), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+        Text(hhmm(p.start), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
         Canvas(modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(14.dp)) {
             val y = size.height / 2
             val r = size.height / 2
@@ -107,7 +108,7 @@ private fun SeekRow(start: Long, end: Long, time: Long, modifier: Modifier) {
             drawLine(Teal, Offset(w / 2, y), Offset(x, y), w, StrokeCap.Round)
             drawCircle(Teal, r, Offset(x, y))
         }
-        Text(hhmm(end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+        Text(hhmm(p.end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
     }
 }
 
@@ -120,7 +121,7 @@ private fun position(sec: Long): String {
 
 /**
  * Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou hvězdička a ikona tlačítka INFO.
- * Při záznamu navíc štítek, posuvník a ikona tlačítka Zpět (do živého vysílání).
+ * Při záznamu místo hvězdičky štítek, posuvník a ikona tlačítka Zpět (do živého vysílání).
  */
 @Composable
 fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
@@ -143,7 +144,7 @@ fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
                 Text(stringResource(R.string.live), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, modifier = Modifier.padding(start = 6.dp, end = 8.dp))
             }
-            if (channel.uri in vm.favorites) Star(true, Modifier.padding(start = 12.dp).size(18.dp))
+            if (!archive && channel.uri in vm.favorites) Star(true, Modifier.padding(start = 12.dp).size(18.dp))
             if (programme != null) InfoIcon(Modifier.padding(start = 12.dp).size(18.dp), Color.White)
         }
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,7 +154,7 @@ fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
                 (if (archive) "${position(time - programme.start)} / " else "") + "${(programme.end - programme.start) / 60} min",
                 color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp))
         }
-        if (archive && programme != null) SeekRow(vm.archiveStart / 1000, vm.archiveEnd / 1000, time, Modifier.padding(top = 6.dp))
+        if (archive && programme != null) SeekRow(programme, time, Modifier.padding(top = 6.dp))
         else ProgressRow(programme, vm.now, Teal, 14, Modifier.padding(top = 6.dp))
     }
 }
@@ -245,6 +246,7 @@ fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
                 Canvas(modifier = Modifier.size(28.dp)) {
                     when (t) {
                         Tool.CLOCK -> drawClock(color)
+                        Tool.TRACKS -> drawTracks(color)
                         Tool.STREAM_INFO -> drawInfo(color)
                         Tool.SETTINGS -> drawGear(color)
                         Tool.HELP -> drawHelp(color)
@@ -279,6 +281,62 @@ fun NumberPanel(number: String, title: String?, modifier: Modifier) {
 fun Hint(text: String, modifier: Modifier) {
     Text(text, color = Color.White, fontSize = 16.sp,
         modifier = modifier.panel(22.dp).padding(horizontal = 22.dp, vertical = 10.dp))
+}
+
+/** Zvukové stopy a titulky vedle sebe, použitá stopa tyrkysově. */
+@Composable
+fun TracksPanel(vm: MainViewModel, modifier: Modifier) {
+    val audio = vm.audioTracks.mapIndexed { i, g -> trackName(g, i) }
+    val text = listOf(stringResource(R.string.subtitles_off)) + vm.textTracks.mapIndexed { i, g -> trackName(g, i) }
+    Row(modifier = modifier.panel().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TrackColumn(vm, 0, stringResource(R.string.audio), audio)
+        TrackColumn(vm, 1, stringResource(R.string.subtitles), text)
+    }
+}
+
+@Composable
+private fun TrackColumn(vm: MainViewModel, column: Int, title: String, names: List<String>) {
+    val active = vm.activeTrack(column)
+    val focused = column == vm.trackColumn
+    val top = if (focused) vm.trackTop else vm.fitTop(0, active.coerceAtLeast(0), names.size)
+    Column(modifier = Modifier.width(280.dp)) {
+        Text(title, color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp,
+            modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 6.dp))
+        for (i in top until (top + LIST_ROWS).coerceAtMost(names.size)) Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(vertical = 3.dp)
+                .background(if (focused && i == vm.trackPos) CardSelected else CardBg, RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(names[i], color = if (i == active) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** „Čeština, 5.1“: jazyk nebo název ze streamu, u zvuku navíc kanály nebo popis pro nevidomé. */
+@Composable
+private fun trackName(group: Tracks.Group, index: Int): String {
+    val f = group.getTrackFormat(0)
+    val language = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }
+        ?.let { Locale.forLanguageTag(it).displayLanguage }?.replaceFirstChar { it.uppercase() }
+    val name = language ?: f.label ?: stringResource(R.string.track, index + 1)
+    if (group.type != C.TRACK_TYPE_AUDIO) return name
+    val detail = if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0) stringResource(R.string.audio_description)
+        else channelsName(f.channelCount)
+    return listOfNotNull(name, detail).joinToString(", ")
+}
+
+private fun channelsName(count: Int): String? = when (count) {
+    in Int.MIN_VALUE..0 -> null
+    1 -> "Mono"
+    2 -> "Stereo"
+    6 -> "5.1"
+    8 -> "7.1"
+    else -> "$count"
 }
 
 @Composable
@@ -323,13 +381,7 @@ private fun streamRows(player: Player, direct: String): List<Pair<Int, String>> 
     }
     audio?.let { f ->
         codecName(f.sampleMimeType)?.let { rows += R.string.audio_codec to it }
-        if (f.channelCount > 0) rows += R.string.audio_channels to when (f.channelCount) {
-            1 -> "Mono"
-            2 -> "Stereo"
-            6 -> "5.1"
-            8 -> "7.1"
-            else -> "${f.channelCount}"
-        }
+        channelsName(f.channelCount)?.let { rows += R.string.audio_channels to it }
         if (f.sampleRate > 0) rows += R.string.sample_rate to "${f.sampleRate / 1000.0} kHz"
         bitrate(f)?.let { rows += R.string.audio_bitrate to it }
     }
@@ -441,6 +493,23 @@ private fun DrawScope.drawInfo(c: Color) {
     drawCircle(c, radius = w * 0.45f, style = Stroke(w * 0.09f))
     drawCircle(c, radius = w * 0.055f, center = Offset(w / 2, w * 0.3f))
     drawLine(c, Offset(w / 2, w * 0.45f), Offset(w / 2, w * 0.73f), strokeWidth = w * 0.1f, cap = StrokeCap.Round)
+}
+
+/** Zvuk a titulky: bublina s řádky textu. */
+private fun DrawScope.drawTracks(c: Color) {
+    val w = size.width
+    val p = Path()
+    p.moveTo(w * 0.05f, w * 0.13f)
+    p.lineTo(w * 0.95f, w * 0.13f)
+    p.lineTo(w * 0.95f, w * 0.73f)
+    p.lineTo(w * 0.5f, w * 0.73f)
+    p.lineTo(w * 0.28f, w * 0.93f)
+    p.lineTo(w * 0.28f, w * 0.73f)
+    p.lineTo(w * 0.05f, w * 0.73f)
+    p.close()
+    drawPath(p, c, style = Stroke(w * 0.09f, join = StrokeJoin.Round))
+    drawLine(c, Offset(w * 0.25f, w * 0.34f), Offset(w * 0.75f, w * 0.34f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+    drawLine(c, Offset(w * 0.25f, w * 0.53f), Offset(w * 0.58f, w * 0.53f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawHelp(c: Color) {

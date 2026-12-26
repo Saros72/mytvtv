@@ -19,6 +19,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CancellationException
@@ -54,6 +56,7 @@ private const val SEEK_HOLD_MS = 1_500L         // kdyby ovladač puštění nep
 private const val SEEK_END_MS = 5_000L          // dál než sem před konec se posunout nedá
 private const val RESERVE_MS = 30 * 60_000L     // větší rozdíl mezi časem streamu a EPG = server posílá čas špatně
 
+private const val NO_SUBTITLES = "off"
 const val FAVORITES = "*favorites*"      // nesplete se s kategorií z playlistu
 
 private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
@@ -73,9 +76,10 @@ private fun digitOf(code: Int): Int? = when (code) {
 /** Horní panel, zleva doprava, a barevná tlačítka ovladače. */
 enum class Tool(val key: Int) {
     CLOCK(KeyEvent.KEYCODE_PROG_RED),
-    STREAM_INFO(KeyEvent.KEYCODE_PROG_GREEN),
-    SETTINGS(KeyEvent.KEYCODE_PROG_YELLOW),
-    HELP(KeyEvent.KEYCODE_PROG_BLUE)
+    TRACKS(KeyEvent.KEYCODE_PROG_GREEN),
+    STREAM_INFO(KeyEvent.KEYCODE_PROG_YELLOW),
+    SETTINGS(KeyEvent.KEYCODE_PROG_BLUE),
+    HELP(-1)            // bez tlačítka
 }
 
 /** Spodní panel: nic, pořad, pořad s detailem. */
@@ -84,6 +88,7 @@ enum class Info { NONE, BAR, DETAIL }
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("mytv", Context.MODE_PRIVATE)
+    private val trackPrefs = app.getSharedPreferences("tracks", Context.MODE_PRIVATE)   // zvolený zvuk a titulky kanálů
     private val playlistFile = File(app.filesDir, "playlist.m3u")
     private val epgFile = File(app.filesDir, "epg.bin")
 
@@ -120,10 +125,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var archiveTime by mutableLongStateOf(0L)               // místo v záznamu jako čas vysílání (ms), při posunu cílové
         private set
-    var archiveStart by mutableLongStateOf(0L)              // kraje posuvníku: celý záznam i s rezervou (ms)
-        private set
-    var archiveEnd by mutableLongStateOf(0L)
-        private set
     var paused by mutableStateOf(false)
         private set
 
@@ -146,6 +147,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var tool by mutableStateOf(Tool.CLOCK)                  // označená ikona
         private set
     var streamInfoOpen by mutableStateOf(false)
+        private set
+    var tracksOpen by mutableStateOf(false)
+        private set
+    var audioTracks by mutableStateOf<List<Tracks.Group>>(emptyList())
+        private set
+    var textTracks by mutableStateOf<List<Tracks.Group>>(emptyList())      // v panelu je před nimi „Vypnuto“
+        private set
+    var trackColumn by mutableIntStateOf(0)                 // 0 = zvuk, 1 = titulky
+        private set
+    var trackPos by mutableIntStateOf(0)                    // označený řádek ve sloupci
+        private set
+    var trackTop by mutableIntStateOf(0)
         private set
     var clockOn by mutableStateOf(prefs.getBoolean("clock", false))
         private set
@@ -180,6 +193,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
     private var previous = -1           // předchozí hraný kanál (tlačítko 0)
     private var asHls = false
+    private var archiveStart = 0L       // celý záznam i s rezervou jako čas vysílání (ms)
+    private var archiveEnd = 0L
     private var archiveReady = false    // začátek a délka záznamu jsou známé
     private var archiveTimed = false    // stream má použitelný čas vysílání
     private var archivePos = 0L         // odkud záznam pokračuje po novém připojení (ms od začátku streamu)
@@ -227,6 +242,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     failed = false
                     if (archive != null && info == Info.BAR) showInfo()     // 5 s až od chvíle, kdy je vidět obraz
                 } else if (state == Player.STATE_ENDED && archive != null) play(current)     // konec záznamu -> živě
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                fun of(type: Int) = tracks.groups.filter { it.type == type && it.isSupported }
+                audioTracks = of(C.TRACK_TYPE_AUDIO)
+                textTracks = of(C.TRACK_TYPE_TEXT)
+                restoreTrack(C.TRACK_TYPE_AUDIO, audioTracks)
+                restoreTrack(C.TRACK_TYPE_TEXT, textTracks)
+                if (tracksOpen && trackPos >= trackRows(trackColumn)) showTrackColumn(trackColumn)
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -463,11 +487,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         seekJob?.cancel()
         seekJob = null
         paused = false
+        tracksOpen = false
         epgOpen = false
         peek = false
         if (!visible) return            // playlist se načetl až po odchodu z aplikace
         failed = false
         buffering = true
+        // nový kanál začíná s výchozími stopami, zapamatované doplní restoreTrack
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, savedTrack(C.TRACK_TYPE_TEXT) == NO_SUBTITLES).build()
         // záznam bývá HLS, i když to z adresy není poznat
         asHls = archive != null && channels[current].catchupSource.orEmpty().let { ".ts" !in it && ".mp4" !in it && ".mpd" !in it }
         startStream()
@@ -580,7 +608,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             archiveTimed = w.windowStartTimeMs != C.TIME_UNSET && abs(w.windowStartTimeMs - p.start * 1000) <= RESERVE_MS
         }
         if (archiveTimed) archiveStart = w.windowStartTimeMs
-        // stream bez konce může pokračovat dalšími pořady, ty už na posuvník nepatří
+        // stream bez konce může pokračovat dalšími pořady, tam už se posunout nedá
         archiveEnd = if (w.durationMs == C.TIME_UNSET) p.end * 1000
             else minOf(archiveStart + w.durationMs, p.end * 1000 + RESERVE_MS)
         val offset = p.start * 1000 - archiveStart
@@ -670,6 +698,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         peek = false
         toolsOpen = false
         streamInfoOpen = false
+        tracksOpen = false
         hideInfo()
         clearNumber()
     }
@@ -684,6 +713,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             epgOpen -> epgOpen = false
             toolsOpen -> toolsOpen = false
             streamInfoOpen -> streamInfoOpen = false
+            tracksOpen -> tracksOpen = false
             archive != null && info != Info.DETAIL -> play(current)     // ze záznamu zpět do živého vysílání
             info != Info.NONE -> hideInfo()
             else -> return false
@@ -743,7 +773,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Seznam se posune, až když označení vyjede z viditelných řádků. */
-    private fun fitTop(top: Int, pos: Int, size: Int): Int =
+    fun fitTop(top: Int, pos: Int, size: Int): Int =
         top.coerceIn(pos - (LIST_ROWS - 1), pos).coerceIn(0, (size - LIST_ROWS).coerceAtLeast(0))
 
     /** Na konci seznamu skočí na druhý konec jen novým stiskem, ne držením. */
@@ -804,6 +834,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (epgPos + dir !in epgItems.indices) return
         epgPos += dir
         epgTop = fitTop(epgTop, epgPos, epgItems.size)
+    }
+
+    // --- zvuk a titulky ---
+
+    private fun trackRows(column: Int): Int = if (column == 0) audioTracks.size else textTracks.size + 1
+
+    /** Řádek s právě použitou stopou. */
+    fun activeTrack(column: Int): Int =
+        if (column == 0) audioTracks.indexOfFirst { it.isSelected } else textTracks.indexOfFirst { it.isSelected } + 1
+
+    private fun showTrackColumn(column: Int) {
+        trackColumn = column
+        trackPos = activeTrack(column).coerceAtLeast(0)
+        trackTop = fitTop(0, trackPos, trackRows(column))
+    }
+
+    private fun moveTrack(dir: Int) {
+        if (trackPos + dir !in 0 until trackRows(trackColumn)) return
+        trackPos += dir
+        trackTop = fitTop(trackTop, trackPos, trackRows(trackColumn))
+    }
+
+    /** Použije označenou stopu a zapamatuje si ji pro kanál, panel zůstane otevřený. */
+    private fun selectTrack() {
+        val type = if (trackColumn == 0) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+        val tracks = if (trackColumn == 0) audioTracks else textTracks
+        val group = tracks.getOrNull(if (trackColumn == 0) trackPos else trackPos - 1)
+        if (group == null && trackColumn == 0) return
+        val saved = if (group == null) NO_SUBTITLES
+            else "${trackId(group)}#${tracks.filter { trackId(it) == trackId(group) }.indexOf(group)}"
+        trackPrefs.edit().putString(trackKey(type), saved).apply()
+        applyTrack(type, group)
+    }
+
+    private fun trackKey(type: Int) = "$type ${channels.getOrNull(current)?.uri}"
+
+    private fun savedTrack(type: Int): String? = trackPrefs.getString(trackKey(type), null)
+
+    /** Stopa se pozná podle jazyka, názvu a určení, číslo v přehrávači se může mezi spuštěními změnit. */
+    private fun trackId(group: Tracks.Group): String =
+        group.getTrackFormat(0).let { "${it.language}|${it.label}|${it.roleFlags}" }
+
+    /** Vrátí stopu, kterou si uživatel na kanálu dřív zvolil. Když ve streamu není, zůstane výchozí. */
+    private fun restoreTrack(type: Int, tracks: List<Tracks.Group>) {
+        val saved = savedTrack(type) ?: return
+        val same = tracks.filter { trackId(it) == saved.substringBeforeLast('#') }
+        val group = same.getOrNull(saved.substringAfterLast('#').toIntOrNull() ?: 0) ?: same.firstOrNull() ?: return
+        if (!group.isSelected) applyTrack(type, group)
+    }
+
+    private fun applyTrack(type: Int, group: Tracks.Group?) {
+        val params = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+            .setTrackTypeDisabled(type, group == null)
+        if (group != null) params.setOverrideForType(
+            TrackSelectionOverride(group.mediaTrackGroup, (0 until group.length).filter { group.isTrackSupported(it) }))
+        player.trackSelectionParameters = params.build()
     }
 
     // --- tlačítko INFO ---
@@ -935,6 +1021,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             peek -> scrollDetail(dir, first)
             listOpen -> moveList(dir, first)
             epgOpen -> moveEpg(dir)
+            tracksOpen -> moveTrack(dir)
             toolsOpen || streamInfoOpen -> {}
             info == Info.DETAIL -> scrollDetail(dir, first)
             !first -> {}
@@ -950,6 +1037,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOpen -> moveGroup(dir)
             epgOpen -> if (first && epgDay + dir in EPG_DAYS) showEpgDay(epgDay + dir)
             toolsOpen -> tool = Tool.entries[(tool.ordinal + dir + Tool.entries.size) % Tool.entries.size]
+            tracksOpen -> showTrackColumn(if (dir < 0) 0 else 1)
             archive != null -> seekArchive(dir, first)
             first -> switchChannel(dir)
         }
@@ -974,6 +1062,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 useTool(tool)
             }
             streamInfoOpen -> streamInfoOpen = false
+            tracksOpen -> selectTrack()
             failed -> if (archive == null) play(current) else connect()
             archive != null -> togglePause()
             else -> {
@@ -1002,6 +1091,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Tool.CLOCK -> {
                 clockOn = !clockOn
                 prefs.edit().putBoolean("clock", clockOn).apply()
+            }
+            Tool.TRACKS -> {
+                val open = tracksOpen
+                closePanels()
+                if (!open && !failed) {
+                    showTrackColumn(0)
+                    tracksOpen = true
+                }
             }
             Tool.STREAM_INFO -> {
                 val open = streamInfoOpen

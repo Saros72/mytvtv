@@ -56,4 +56,9 @@
     <string name="no_programme">No programme guide available</string>
     <string name="from_archive">CATCH-UP</string>
     <string name="live">LIVE</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="subtitles_off">Off</string>
+    <string name="track">Track %1$d</string>
+    <string name="audio_description">audio description</string>
 </resources>

@@ -55,4 +55,9 @@
     <string name="no_programme">Program není k dispozici</string>
     <string name="from_archive">ZE ZÁZNAMU</string>
     <string name="live">ŽIVĚ</string>
+    <string name="audio">Zvuk</string>
+    <string name="subtitles">Titulky</string>
+    <string name="subtitles_off">Vypnuto</string>
+    <string name="track">Stopa %1$d</string>
+    <string name="audio_description">popis pro nevidomé</string>
 </resources>

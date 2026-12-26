@@ -18,6 +18,7 @@ import androidx.media3.extractor.text.SubtitleParser
  */
 
 private const val PACKET = 188
+private const val PACKETS_TO_CHECK = 400
 private const val HIDDEN = 0x7E         // typ, který přehrávač nezná a přeskočí
 
 /** Zvuková stopa z PMT. [id] zůstává stejné i po novém spuštění kanálu. */
@@ -220,9 +221,13 @@ private class TsChunkExtractor(
     override fun onTruncatedSegmentParsed() = inner.onTruncatedSegmentParsed()
 }
 
-/** Obalí čtení HLS segmentů filtrem zvukových stop. */
+/**
+ * Obalí čtení HLS segmentů filtrem zvukových stop. Streamy, které u H.264 neoznačují začátky snímků, čte [loose],
+ * ostatní [standard]. Kdyby je četl [loose], dostal by dekodér každý snímek rozsekaný na kusy.
+ */
 class TsAudioExtractorFactory(
-    private val inner: HlsExtractorFactory,
+    private val standard: HlsExtractorFactory,
+    private val loose: HlsExtractorFactory,
     private val newFilter: () -> TsAudioFilter
 ) : HlsExtractorFactory {
     override fun createExtractor(
@@ -233,25 +238,62 @@ class TsAudioExtractorFactory(
         responseHeaders: Map<String, List<String>>,
         sniffingExtractorInput: ExtractorInput,
         playerId: PlayerId
-    ): HlsMediaChunkExtractor = TsChunkExtractor(
-        inner.createExtractor(uri, format, muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId),
-        newFilter
-    )
+    ): HlsMediaChunkExtractor {
+        val inner = if (framesMarked(sniffingExtractorInput)) standard else loose
+        return TsChunkExtractor(
+            inner.createExtractor(uri, format, muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId),
+            newFilter
+        )
+    }
+
+    /** Začíná první obrazový snímek značkou (AUD)? Jen nahlíží, čtení začne znovu od začátku. */
+    private fun framesMarked(input: ExtractorInput): Boolean {
+        val p = ByteArray(PACKET)
+        try {
+            for (n in 0 until PACKETS_TO_CHECK) {
+                var size = 0
+                while (size < PACKET) {
+                    val more = input.peek(p, size, PACKET - size)
+                    if (more == C.RESULT_END_OF_INPUT) return false
+                    size += more
+                }
+                if (p[0].toInt() != 0x47) return false      // není TS, na volbě nezáleží
+                firstNal(p)?.let { return it == 9 }
+            }
+            return false
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    /** Typ první H.264 jednotky, pokud v paketu začíná obraz. */
+    private fun firstNal(p: ByteArray): Int? {
+        fun at(i: Int) = p[i].toInt() and 0xFF
+        if (at(1) and 0x40 == 0 || at(3) and 0x10 == 0) return null
+        val pes = 4 + if (at(3) and 0x20 != 0) 1 + at(4) else 0
+        if (pes + 9 > PACKET || at(pes) != 0 || at(pes + 1) != 0 || at(pes + 2) != 1 || at(pes + 3) and 0xF0 != 0xE0) return null
+        for (i in pes + 9 + at(pes + 8) until PACKET - 3)
+            if (at(i) == 0 && at(i + 1) == 0 && at(i + 2) == 1) return at(i + 3) and 0x1F
+        return null
+    }
 
     override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): HlsExtractorFactory {
-        inner.setSubtitleParserFactory(subtitleParserFactory)
+        standard.setSubtitleParserFactory(subtitleParserFactory)
+        loose.setSubtitleParserFactory(subtitleParserFactory)
         return this
     }
 
     override fun experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction: Boolean): HlsExtractorFactory {
-        inner.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
+        standard.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
+        loose.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
         return this
     }
 
     override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies: Int): HlsExtractorFactory {
-        inner.experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies)
+        standard.experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies)
+        loose.experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies)
         return this
     }
 
-    override fun getOutputTextFormat(sourceFormat: Format): Format = inner.getOutputTextFormat(sourceFormat)
+    override fun getOutputTextFormat(sourceFormat: Format): Format = standard.getOutputTextFormat(sourceFormat)
 }

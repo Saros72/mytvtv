@@ -54,6 +54,7 @@ class TunedMediaSourceFactory(context: Context) : MediaSource.Factory {
         if (mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8)
             hls.setExtractorFactory(
                 TsAudioExtractorFactory(
+                    DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, false),
                     DefaultHlsExtractorFactory(
                         DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
                             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,

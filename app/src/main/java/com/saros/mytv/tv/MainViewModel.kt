@@ -3,7 +3,6 @@ package com.saros.mytv.tv
 import android.app.Application
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
@@ -222,8 +221,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val sources = TunedMediaSourceFactory(app)
     val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app), sources)
-        // televizi se nehlásí snímková frekvence, pozná si ji sama; při každém hlášení mohla na chvíli zčernat
-        .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -241,7 +238,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                Log.i("myTV", "stav $state (2 načítá, 3 hraje)")       // dočasně
                 if (state == Player.STATE_BUFFERING && !failed) {
                     buffering = true
                     if (timers == null) startTimers()
@@ -255,10 +251,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                // dočasně, čte se přes adb logcat -s myTV
-                for (g in tracks.groups) if (g.type != C.TRACK_TYPE_VIDEO) g.getTrackFormat(0).let {
-                    Log.i("myTV", "stopa typ ${g.type}: ${it.language} ${it.label} ${it.sampleMimeType} přehraje ${g.isSupported}")
-                }
                 fun of(type: Int) = tracks.groups.filter { it.type == type && it.isSupported }
                 audioTracks = of(C.TRACK_TYPE_AUDIO)
                 textTracks = of(C.TRACK_TYPE_TEXT)
@@ -537,7 +529,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val changed = found != tsAudio
                 tsAudio = found
                 tsActive = active
-                Log.i("myTV", "zvuk v TS: ${found.map { it.id }}, hraje $active")     // dočasně
                 if (changed && tracksOpen && trackColumn == 0) showTrackColumn(0)
             }
         }

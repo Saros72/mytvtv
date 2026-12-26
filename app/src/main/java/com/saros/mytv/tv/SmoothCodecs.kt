@@ -1,6 +1,7 @@
 package com.saros.mytv.tv
 
 import android.content.Context
+import android.util.Log
 import android.view.Surface
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
@@ -11,6 +12,9 @@ import kotlin.concurrent.thread
 
 private const val HOLD_MS = 1_500L      // nejdéle, jak starý dekodér čeká na nový obraz
 private const val NEW_FRAMES = 3        // po kolika snímcích nového kanálu se starý dekodér uvolní
+
+// dočasně: průběh výměny dekodéru, čte se přes adb logcat -s myTV
+private fun log(text: String) { Log.i("myTV", text) }
 
 /**
  * Přepnutí mezi H.264 a H.265 bez černé obrazovky. Přehrávač při něm vymění dekodér a box s uvolněním
@@ -33,11 +37,14 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
             default.createAdapter(configuration)
         } catch (e: Exception) {
             // box neutáhne dva dekodéry najednou: uvolnit starý a zkusit to znovu
+            log("dva dekodéry najednou nejdou: $e / ${e.cause}")
             if (held == null) throw e
             dropHeld()
             default.createAdapter(configuration)
         }
-        return VideoCodec(codec, surface)
+        val name = configuration.codecInfo.name
+        log("$name: spuštěn, starý ${if (held?.worker?.isAlive == true) "drží" else "není"}")
+        return VideoCodec(codec, name, surface)
     }
 
     private fun dropHeld() {
@@ -46,16 +53,20 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
     }
 
     /** Odložený dekodér, uvolní se po [done] nebo po [HOLD_MS]. */
-    private class Held(codec: MediaCodecAdapter) {
+    private class Held(codec: MediaCodecAdapter, name: String) {
         val done = CountDownLatch(1)
         val worker = thread(name = "old-codec") {
-            done.await(HOLD_MS, TimeUnit.MILLISECONDS)
+            val shown = done.await(HOLD_MS, TimeUnit.MILLISECONDS)
             try { codec.release() } catch (e: RuntimeException) { }
+            log("$name: uvolněn, ${if (shown) "nový už kreslí" else "vypršel čas"}")
         }
     }
 
-    private inner class VideoCodec(private val codec: MediaCodecAdapter, private var surface: Surface) :
-        MediaCodecAdapter by codec {
+    private inner class VideoCodec(
+        private val codec: MediaCodecAdapter,
+        private val name: String,
+        private var surface: Surface
+    ) : MediaCodecAdapter by codec {
 
         private var frames = 0
 
@@ -70,12 +81,15 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
 
         override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) {
             codec.releaseOutputBuffer(index, renderTimeStampNs)
-            if (++frames == NEW_FRAMES) held?.done?.countDown()
+            frames++
+            if (frames == 1 || frames == NEW_FRAMES) log("$name: snímek $frames")
+            if (frames == NEW_FRAMES) held?.done?.countDown()
         }
 
         override fun release() {
             // bez vlastního obrazu na obrazovce není co držet
             if (frames == 0 || surface is PlaceholderSurface || !surface.isValid) {
+                log("$name: uvolněn hned, snímků $frames, obrazovka ${surface.isValid}")
                 codec.release()
                 return
             }
@@ -83,10 +97,12 @@ private class SmoothCodecs(context: Context, private val default: MediaCodecAdap
             try {
                 codec.setOutputSurface(aside)
             } catch (e: RuntimeException) {
+                log("$name: nejde odpojit: $e")
                 codec.release()
                 return
             }
-            held = Held(codec)
+            held = Held(codec, name)
+            log("$name: odpojen")
         }
     }
 }

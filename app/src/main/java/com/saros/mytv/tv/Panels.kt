@@ -316,7 +316,7 @@ private fun bitrate(f: Format): String? {
     }
 }
 
-/** Hvězdička: oblíbený žlutá, jinak jen šedý obrys. */
+/** Hvězdička: oblíbený bílá, jinak jen šedý obrys. */
 @Composable
 fun Star(favorite: Boolean, modifier: Modifier) {
     Canvas(modifier = modifier) {
@@ -326,12 +326,12 @@ fun Star(favorite: Boolean, modifier: Modifier) {
             val r = if (k % 2 == 0) w * 0.5f else w * 0.22f
             val a = Math.toRadians(-90.0 + k * 36.0)
             val x = w / 2 + r * cos(a).toFloat()
-            val y = w * 0.54f + r * sin(a).toFloat()
+            val y = w * 0.51f + r * sin(a).toFloat()
             if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
         }
         p.close()
-        if (favorite) drawPath(p, StarColor)
-        drawPath(p, if (favorite) StarColor else Color.White.copy(alpha = 0.35f),
+        if (favorite) drawPath(p, Color.White)
+        drawPath(p, Color.White.copy(alpha = if (favorite) 1f else 0.35f),
             style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
     }
 }

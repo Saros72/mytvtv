@@ -33,6 +33,7 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 
 private const val RETRY_MS = 6_000L
 private const val TIMEOUT_MS = 20_000L
@@ -51,6 +52,7 @@ private const val SEEK_ALL_MS = 12_000L         // za jak dlouho projede držen�
 private const val SEEK_WAIT_MS = 400L           // přehrávač skočí až po posledním puštění šipky
 private const val SEEK_HOLD_MS = 1_500L         // kdyby ovladač puštění neposlal
 private const val SEEK_END_MS = 5_000L          // dál než sem před konec se posunout nedá
+private const val RESERVE_MS = 30 * 60_000L     // větší rozdíl mezi časem streamu a EPG = server posílá čas špatně
 
 const val FAVORITES = "*favorites*"      // nesplete se s kategorií z playlistu
 
@@ -68,8 +70,13 @@ private fun digitOf(code: Int): Int? = when (code) {
     else -> null
 }
 
-/** Horní panel, zleva doprava. */
-enum class Tool { CLOCK, STREAM_INFO, SETTINGS }
+/** Horní panel, zleva doprava, a barevná tlačítka ovladače. */
+enum class Tool(val key: Int) {
+    CLOCK(KeyEvent.KEYCODE_PROG_RED),
+    STREAM_INFO(KeyEvent.KEYCODE_PROG_GREEN),
+    SETTINGS(KeyEvent.KEYCODE_PROG_YELLOW),
+    HELP(KeyEvent.KEYCODE_PROG_BLUE)
+}
 
 /** Spodní panel: nic, pořad, pořad s detailem. */
 enum class Info { NONE, BAR, DETAIL }
@@ -171,6 +178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var asHls = false
     private var archiveBase = 0L        // čas vysílání, kterým záznam začíná (ms)
     private var archiveReady = false    // začátek a délka záznamu jsou známé
+    private var archiveTimed = false    // stream má použitelný čas vysílání
     private var archivePos = 0L         // odkud záznam pokračuje po novém připojení (ms od začátku streamu)
     private var seekFrom = 0L           // čas posledního opakování při držení šipky
     private var seekJob: Job? = null
@@ -214,6 +222,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     stopTimers()
                     buffering = false
                     failed = false
+                    if (archive != null && info == Info.BAR) showInfo()     // 5 s až od chvíle, kdy je vidět obraz
                 } else if (state == Player.STATE_ENDED && archive != null) play(current)     // konec záznamu -> živě
             }
 
@@ -562,8 +571,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val p = archive ?: return
         if (w.isPlaceholder) return
         val first = !archiveReady
-        archiveReady = true
-        if (w.windowStartTimeMs == C.TIME_UNSET || w.windowStartTimeMs <= 0) return
+        if (first) {
+            archiveReady = true
+            archiveTimed = w.windowStartTimeMs != C.TIME_UNSET && abs(w.windowStartTimeMs - p.start * 1000) <= RESERVE_MS
+        }
+        if (!archiveTimed) return
         archiveBase = w.windowStartTimeMs
         if (!first) return
         val offset = p.start * 1000 - archiveBase
@@ -677,9 +689,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Spodní panel na 5 s. U záznamu se čas počítá, až když se načte. */
     private fun showInfo() {
         info = Info.BAR
         infoJob?.cancel()
+        if (archive != null && buffering) return
         infoJob = viewModelScope.launch {
             delay(INFO_MS)
             info = Info.NONE
@@ -891,6 +905,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (down && first) onDigit(it)
             return true
         }
+        Tool.entries.firstOrNull { it.key == e.keyCode }?.let {
+            if (down && first) useTool(it)
+            return true
+        }
         if (e.keyCode !in KEYS) return false
         if (!down) {
             if (seekJob != null) jumpAfter(SEEK_WAIT_MS)
@@ -949,7 +967,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!playable(channels[current], it)) return
                 if (it.start == archive?.start && !failed) epgOpen = false else playArchive(it)
             }
-            toolsOpen -> useTool()
+            toolsOpen -> {
+                toolsOpen = false
+                useTool(tool)
+            }
             streamInfoOpen -> streamInfoOpen = false
             failed -> if (archive == null) play(current) else connect()
             archive != null -> togglePause()
@@ -974,15 +995,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toolsOpen = true
     }
 
-    private fun useTool() {
-        toolsOpen = false
-        when (tool) {
+    private fun useTool(t: Tool) {
+        when (t) {
             Tool.CLOCK -> {
                 clockOn = !clockOn
                 prefs.edit().putBoolean("clock", clockOn).apply()
             }
-            Tool.STREAM_INFO -> streamInfoOpen = true
+            Tool.STREAM_INFO -> {
+                val open = streamInfoOpen
+                closePanels()
+                streamInfoOpen = !open
+            }
             Tool.SETTINGS -> openSetup()
+            Tool.HELP -> {}         // nápověda k ovládání přijde později
         }
     }
 }

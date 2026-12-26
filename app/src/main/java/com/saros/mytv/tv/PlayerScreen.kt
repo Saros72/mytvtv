@@ -39,11 +39,11 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
     val channel = vm.channels.getOrNull(vm.current)
     val context = LocalContext.current
 
-    // jako v telefonu: načítání se ukáže až po 1,2 s, do té doby zůstává poslední obraz
+    // jako v telefonu: načítání (i při startu) se ukáže až po 1,2 s, do té doby zůstává poslední obraz
     var loaderDue by remember { mutableStateOf(false) }
     LaunchedEffect(vm.buffering, vm.current) {
         loaderDue = false
-        if (vm.buffering) {
+        if (vm.buffering || vm.current < 0) {
             delay(1200)
             loaderDue = true
         }
@@ -88,7 +88,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         )
 
         if (!vm.setupOpen) when {
-            channel == null -> Loader(stringResource(R.string.loading_channels))
+            channel == null -> if (loaderDue) Loader(stringResource(R.string.loading_channels))
             vm.failed -> ErrorPanel(channel.title)
             vm.buffering && loaderDue -> Loader(channel.title)
         }

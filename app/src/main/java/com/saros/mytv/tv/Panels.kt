@@ -226,7 +226,9 @@ private fun Modifier.scrollbar(state: ScrollState) = drawWithContent {
     }
 }
 
-/** Horní panel s ikonami z telefonu (bez Chromecastu). */
+private val TOOL_COLORS = listOf(Color(0xFFE53935), Color(0xFF43A047), Color(0xFFFDD835), Color(0xFF1E88E5))
+
+/** Horní panel s ikonami z telefonu (bez Chromecastu) a nápovědou. */
 @Composable
 fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(12.dp)
@@ -245,8 +247,12 @@ fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
                         Tool.CLOCK -> drawClock(color)
                         Tool.STREAM_INFO -> drawInfo(color)
                         Tool.SETTINGS -> drawGear(color)
+                        Tool.HELP -> drawHelp(color)
                     }
                 }
+                // barva tlačítka na ovladači
+                Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(width = 18.dp, height = 3.dp)
+                    .background(TOOL_COLORS[t.ordinal], RoundedCornerShape(2.dp)))
             }
         }
     }
@@ -438,6 +444,17 @@ private fun DrawScope.drawInfo(c: Color) {
     drawCircle(c, radius = w * 0.45f, style = Stroke(w * 0.09f))
     drawCircle(c, radius = w * 0.055f, center = Offset(w / 2, w * 0.3f))
     drawLine(c, Offset(w / 2, w * 0.45f), Offset(w / 2, w * 0.73f), strokeWidth = w * 0.1f, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawHelp(c: Color) {
+    val w = size.width
+    drawCircle(c, radius = w * 0.45f, style = Stroke(w * 0.09f))
+    val p = Path()
+    p.moveTo(w * 0.36f, w * 0.4f)
+    p.cubicTo(w * 0.36f, w * 0.2f, w * 0.65f, w * 0.2f, w * 0.65f, w * 0.4f)
+    p.cubicTo(w * 0.65f, w * 0.5f, w * 0.5f, w * 0.48f, w * 0.5f, w * 0.6f)
+    drawPath(p, c, style = Stroke(w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawCircle(c, radius = w * 0.055f, center = Offset(w / 2, w * 0.75f))
 }
 
 private fun DrawScope.drawGear(c: Color) {

@@ -2,6 +2,7 @@ package com.saros.mytv.tv
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CancellationException
@@ -42,6 +44,13 @@ const val LIST_ROWS = 5             // počet viditelných řádků v seznamu ka
 val EPG_DAYS = -1..2                // včera až pozítří
 private const val DAY_MS = 24 * 3600_000L
 private const val HOUR_MS = 3600_000L
+
+// posun v záznamu
+private const val SEEK_STEP_MS = 10_000L        // jeden stisk
+private const val SEEK_ALL_MS = 12_000L         // za jak dlouho projede držení celý pořad
+private const val SEEK_WAIT_MS = 400L           // přehrávač skočí až po posledním puštění šipky
+private const val SEEK_HOLD_MS = 1_500L         // kdyby ovladač puštění neposlal
+private const val SEEK_END_MS = 5_000L          // dál než sem před konec se posunout nedá
 
 const val FAVORITES = "*favorites*"      // nesplete se s kategorií z playlistu
 
@@ -99,6 +108,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var favorites by mutableStateOf(prefs.getStringSet("favorites", null)?.toSet() ?: emptySet())   // adresy kanálů
         private set
 
+    // záznam (zpětné sledování)
+    var archive by mutableStateOf<Programme?>(null)         // přehrávaný pořad, null = živě
+        private set
+    var archiveTime by mutableLongStateOf(0L)               // místo v záznamu jako čas vysílání (ms), při posunu cílové
+        private set
+    var paused by mutableStateOf(false)
+        private set
+
     // panely
     var setupOpen by mutableStateOf(false)
         private set
@@ -152,6 +169,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var activeGroup = ""        // kategorie, ve které se přepíná vlevo/vpravo
     private var previous = -1           // předchozí hraný kanál (tlačítko 0)
     private var asHls = false
+    private var archiveBase = 0L        // čas vysílání, kterým záznam začíná (ms)
+    private var archiveReady = false    // začátek a délka záznamu jsou známé
+    private var archivePos = 0L         // odkud záznam pokračuje po novém připojení (ms od začátku streamu)
+    private var seekFrom = 0L           // čas posledního opakování při držení šipky
+    private var seekJob: Job? = null
     private var visible = false
     private var timers: Job? = null
     private var infoJob: Job? = null
@@ -192,7 +214,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     stopTimers()
                     buffering = false
                     failed = false
-                }
+                } else if (state == Player.STATE_ENDED && archive != null) play(current)     // konec záznamu -> živě
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (archive != null && !timeline.isEmpty) startOfArchive(timeline.getWindow(0, Timeline.Window()))
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -416,12 +442,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         current = index
         activeGroup = if (index in indexesOf(group)) group else ch.group
         prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
+        archive = null
+        connect()
+    }
+
+    /** Nové spuštění živého vysílání nebo záznamu. */
+    private fun connect() {
+        seekJob?.cancel()
+        seekJob = null
+        paused = false
         epgOpen = false
         peek = false
         if (!visible) return            // playlist se načetl až po odchodu z aplikace
         failed = false
         buffering = true
-        asHls = false
+        // záznam bývá HLS, i když to z adresy není poznat
+        asHls = archive != null && channels[current].catchupSource.orEmpty().let { ".ts" !in it && ".mp4" !in it && ".mpd" !in it }
         startStream()
         startTimers()
         if (!toolsOpen && !streamInfoOpen) showInfo()
@@ -429,16 +465,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startStream() {
         val channel = channels.getOrNull(current) ?: return
-        val uri = channel.uri
+        val programme = archive
+        val uri = if (programme == null) channel.uri else catchupUrl(channel, programme, System.currentTimeMillis() / 1000)
         val mime = when {
             asHls || ".m3u8" in uri -> MimeTypes.APPLICATION_M3U8
             ".mpd" in uri -> MimeTypes.APPLICATION_MPD
             else -> null
         }
         sources.setHeaders(channel.headers)
-        player.setMediaItem(MediaItem.Builder().setUri(uri).setMimeType(mime).build())
+        val item = MediaItem.Builder().setUri(uri).setMimeType(mime).build()
+        if (programme == null) player.setMediaItem(item) else player.setMediaItem(item, archivePos)
         player.prepare()
-        player.play()
+        player.playWhenReady = !paused
     }
 
     /** Každých 6 s nové připojení, po 20 s chyba. */
@@ -474,7 +512,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onStart() {
         visible = true
         if (current >= 0) {
-            play(current)
+            if (archive == null) play(current) else connect()       // záznam pokračuje, kde skončil
             if (System.currentTimeMillis() - playlistChecked > HOUR_MS) viewModelScope.launch { refresh() }
         }
         updateServer()
@@ -485,6 +523,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     now = t
                     if (epgLoaded && channels.isNotEmpty()) updateEpg(force = false)
                 }
+                updateArchiveTime()
                 delay(1000)
             }
         }
@@ -495,6 +534,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         visible = false
         okJob?.cancel()
         clockJob?.cancel()
+        updateArchiveTime()
         stopTimers()
         player.stop()
         updateServer()
@@ -503,6 +543,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         server?.stop()
         player.release()
+    }
+
+    // --- záznam ---
+
+    /** Přehraje minulý pořad, nebo běžící od začátku. */
+    private fun playArchive(p: Programme) {
+        archive = p
+        archiveReady = false
+        archiveBase = p.start * 1000
+        archivePos = 0
+        archiveTime = p.start * 1000
+        connect()
+    }
+
+    /** Záznam mívá před pořadem rezervu. Podle času vysílání ve streamu se skočí rovnou na začátek pořadu. */
+    private fun startOfArchive(w: Timeline.Window) {
+        val p = archive ?: return
+        if (w.isPlaceholder) return
+        val first = !archiveReady
+        archiveReady = true
+        if (w.windowStartTimeMs == C.TIME_UNSET || w.windowStartTimeMs <= 0) return
+        archiveBase = w.windowStartTimeMs
+        if (!first) return
+        val offset = p.start * 1000 - archiveBase
+        if (offset > 0 && (w.durationMs == C.TIME_UNSET || offset < w.durationMs)) {
+            archivePos = offset
+            player.seekTo(offset)
+        }
+    }
+
+    private fun updateArchiveTime() {
+        if (archive == null || !archiveReady || seekJob != null || player.playbackState != Player.STATE_READY) return
+        archivePos = player.currentPosition
+        archiveTime = archiveBase + archivePos
+    }
+
+    /** Stisk posune o 10 s, držení plynule přes celý pořad. Přehrávač skočí až po puštění. */
+    private fun seekArchive(dir: Int, first: Boolean) {
+        val p = archive ?: return
+        if (failed || !archiveReady) return
+        val time = SystemClock.elapsedRealtime()
+        val held = (time - seekFrom).coerceAtMost(200)
+        seekFrom = time
+        updateArchiveTime()
+        val step = if (first) SEEK_STEP_MS else (p.end - p.start) * 1000 * held / SEEK_ALL_MS
+        val length = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: ((p.end - p.start) * 1000)
+        val last = archiveBase + (length - SEEK_END_MS).coerceAtLeast(0)
+        archiveTime = if (dir < 0) (archiveTime - step).coerceAtLeast(archiveBase)
+            else (archiveTime + step).coerceAtMost(maxOf(last, archiveTime))
+        if (info != Info.DETAIL) showInfo()
+        jumpAfter(SEEK_HOLD_MS)
+    }
+
+    private fun jumpAfter(wait: Long) {
+        seekJob?.cancel()
+        seekJob = viewModelScope.launch {
+            delay(wait)
+            seekJob = null
+            archivePos = archiveTime - archiveBase
+            player.seekTo(archivePos)
+        }
+    }
+
+    private fun togglePause() {
+        paused = !paused
+        player.playWhenReady = !paused
+        showInfo()
     }
 
     // --- nastavení ---
@@ -563,6 +670,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             epgOpen -> epgOpen = false
             toolsOpen -> toolsOpen = false
             streamInfoOpen -> streamInfoOpen = false
+            archive != null && info != Info.DETAIL -> play(current)     // ze záznamu zpět do živého vysílání
             info != Info.NONE -> hideInfo()
             else -> return false
         }
@@ -659,18 +767,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun openEpg() {
         hideInfo()
-        showEpgDay(0)
+        showEpgDay(archive?.let { p -> EPG_DAYS.lastOrNull { dayStart(it) <= p.start } } ?: 0)
         epgOpen = true
     }
 
-    /** Dnes začíná na běžícím pořadu, ostatní dny od začátku. Pořad přes půlnoc je v obou dnech. */
+    /** Začíná na hraném pořadu (živě běžícím, jinak ze záznamu), ostatní dny od začátku. Pořad přes půlnoc je v obou dnech. */
     private fun showEpgDay(day: Int) {
         val from = dayStart(day)
         val to = dayStart(day + 1)
         epgDay = day
         epgItems = guide[channels[current]].orEmpty().filter { it.end > from && it.start < to }
-        epgPos = if (day == 0) epgItems.indexOfFirst { it.end > now }.let { if (it < 0) epgItems.lastIndex else it }
-            .coerceAtLeast(0) else 0
+        val played = epgItems.indexOfFirst { it.start == archive?.start }
+        epgPos = if (played >= 0) played
+            else if (day == 0) epgItems.indexOfFirst { it.end > now }.let { if (it < 0) epgItems.lastIndex else it }
+                .coerceAtLeast(0) else 0
         epgTop = fitTop(epgPos, epgPos, epgItems.size)
     }
 
@@ -698,6 +808,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Pořad ve spodním panelu a v detailu: běžící nebo ze záznamu, a ten po něm. */
+    fun shownProgrammes(channel: Channel): Pair<Programme?, Programme?> {
+        val p = archive ?: return programmes(channel)
+        val list = guide[channel].orEmpty()
+        // po obnově EPG má pořad popis na jiném místě v souboru
+        return (list.firstOrNull { it.start == p.start } ?: p) to list.firstOrNull { it.start >= p.end }
+    }
+
+    /** Jde pořad přehrát ze záznamu? */
+    fun playable(channel: Channel, p: Programme): Boolean = channel.catchupSource != null && p.start <= now
 
     /** Pořad označený v seznamu a ten po něm. */
     fun peekedProgrammes(): Pair<Programme?, Programme?> {
@@ -736,7 +857,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun confirmNumber() {
         val index = numbers.indexOf(number.toInt())
         clearNumber()
-        if (index in channels.indices && (index != current || failed)) play(index)
+        if (index in channels.indices && (index != current || failed || archive != null)) play(index)
     }
 
     private fun clearNumber() {
@@ -771,7 +892,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return true
         }
         if (e.keyCode !in KEYS) return false
-        if (!down) return true
+        if (!down) {
+            if (seekJob != null) jumpAfter(SEEK_WAIT_MS)
+            return true
+        }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> onVertical(-1, first)
             KeyEvent.KEYCODE_DPAD_DOWN -> onVertical(1, first)
@@ -806,6 +930,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOpen -> moveGroup(dir)
             epgOpen -> if (first && epgDay + dir in EPG_DAYS) showEpgDay(epgDay + dir)
             toolsOpen -> tool = Tool.entries[(tool.ordinal + dir + Tool.entries.size) % Tool.entries.size]
+            archive != null -> seekArchive(dir, first)
             first -> switchChannel(dir)
         }
     }
@@ -820,10 +945,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (it != current || failed) play(it, listGroup) else if (it in indexesOf(listGroup)) activeGroup = listGroup
                 }
             }
-            epgOpen -> {}
+            epgOpen -> epgItems.getOrNull(epgPos)?.let {
+                if (!playable(channels[current], it)) return
+                if (it.start == archive?.start && !failed) epgOpen = false else playArchive(it)
+            }
             toolsOpen -> useTool()
             streamInfoOpen -> streamInfoOpen = false
-            failed -> play(current)
+            failed -> if (archive == null) play(current) else connect()
+            archive != null -> togglePause()
             else -> {
                 hideInfo()
                 showGroup(activeGroup)

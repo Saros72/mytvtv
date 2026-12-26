@@ -54,4 +54,6 @@
     <string name="after_tomorrow">in two days</string>
     <string name="date_format">d MMM</string>
     <string name="no_programme">No programme guide available</string>
+    <string name="from_archive">CATCH-UP</string>
+    <string name="live">LIVE</string>
 </resources>

@@ -52,17 +52,21 @@ fun EpgList(vm: MainViewModel, channel: Channel) {
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().height(ROW_HEIGHT * LIST_ROWS)
         ) {
             for (pos in vm.epgTop until (vm.epgTop + LIST_ROWS).coerceAtMost(items.size)) key(items[pos].start) {
-                ProgrammeRow(items[pos], vm.now, selected = pos == vm.epgPos, catchup = channel.catchupSource != null)
+                val p = items[pos]
+                ProgrammeRow(
+                    p, vm.now,
+                    selected = pos == vm.epgPos,
+                    played = vm.archive?.let { it.start == p.start } ?: (p.start <= vm.now && vm.now < p.end),
+                    playable = vm.playable(channel, p)
+                )
             }
         }
     }
 }
 
-/** Běžící pořad tyrkysově. Minulé jsou ztlumené, pokud nejdou přehrát zpětně. */
+/** Hraný pořad tyrkysově. Minulé jsou ztlumené, pokud nejdou přehrát zpětně. */
 @Composable
-private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean, catchup: Boolean) {
-    val playable = catchup && p.start <= now
-    val running = p.start <= now && now < p.end
+private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean, played: Boolean, playable: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -73,7 +77,7 @@ private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean, catchup: Bo
             .alpha(if (p.end <= now && !playable) 0.45f else 1f),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(p.title, color = if (running) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+        Text(p.title, color = if (played) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         // ikony jsou u času, aby neubíraly místo názvu
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -100,6 +100,23 @@ fun numbersOf(channels: List<Channel>): List<Int> {
     }
 }
 
+private val CATCHUP = Regex("""\$?\{(\w+)\}""")
+
+/** Adresa záznamu: do catchup-source doplní časy pořadu. Zdroj bez adresy se připojí za adresu kanálu. */
+fun catchupUrl(channel: Channel, p: Programme, now: Long): String {
+    val source = channel.catchupSource.orEmpty().replace(CATCHUP) {
+        when (it.groupValues[1]) {
+            "utc", "start" -> p.start
+            "utcend", "end" -> p.end
+            "duration" -> p.end - p.start
+            "offset" -> now - p.start
+            "lutc", "now", "timestamp" -> now
+            else -> it.value
+        }.toString()
+    }
+    return if ("://" in source) source else channel.uri + source
+}
+
 /** Název je za první čárkou mimo uvozovky. */
 private fun titleOf(line: String): String {
     var quoted = false

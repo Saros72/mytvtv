@@ -91,25 +91,68 @@ fun ProgressRow(p: Programme?, now: Long, color: Color, fontSize: Int, modifier:
     }
 }
 
-/** Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou hvězdička a ikona tlačítka INFO. */
+/** Průběh záznamu s posuvníkem. */
 @Composable
-fun InfoBar(number: Int, channel: Channel, favorite: Boolean, programme: Programme?, now: Long) {
+private fun SeekRow(p: Programme, time: Long, modifier: Modifier) {
+    val progress = ((time - p.start).toFloat() / (p.end - p.start)).coerceIn(0f, 1f)
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(hhmm(p.start), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+        Canvas(modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(14.dp)) {
+            val y = size.height / 2
+            val r = size.height / 2
+            val x = r + (size.width - 2 * r) * progress
+            val w = 3.dp.toPx()
+            drawLine(Color.White.copy(alpha = 0.2f), Offset(w / 2, y), Offset(size.width - w / 2, y), w, StrokeCap.Round)
+            drawLine(Teal, Offset(w / 2, y), Offset(x, y), w, StrokeCap.Round)
+            drawCircle(Teal, r, Offset(x, y))
+        }
+        Text(hhmm(p.end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+    }
+}
+
+/** 5:30 nebo 1:05:30 */
+private fun position(sec: Long): String {
+    val s = sec.coerceAtLeast(0)
+    return if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+}
+
+/**
+ * Spodní panel: číslo, kanál, pořad s délkou a průběh. Vpravo nad délkou hvězdička a ikona tlačítka INFO.
+ * Při záznamu navíc štítek, posuvník a ikona tlačítka Zpět (do živého vysílání).
+ */
+@Composable
+fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
+    val archive = vm.archive != null
+    val time = vm.archiveTime / 1000
     Column(modifier = Modifier.fillMaxWidth().panel().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$number", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text("${vm.numbers[vm.current]}", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 12.dp))
-            Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (favorite) Star(true, Modifier.padding(start = 12.dp).size(18.dp))
-            if (programme != null) InfoIcon(Modifier.padding(start = 12.dp).size(18.dp))
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (archive) Text(stringResource(R.string.from_archive), color = Teal, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(start = 12.dp).border(1.dp, Teal, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+            if (archive) {
+                BackIcon(Modifier.padding(start = 12.dp).size(18.dp))
+                Text(stringResource(R.string.live), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, modifier = Modifier.padding(start = 6.dp, end = 8.dp))
+            }
+            if (channel.uri in vm.favorites) Star(true, Modifier.padding(start = 12.dp).size(18.dp))
+            if (programme != null) InfoIcon(Modifier.padding(start = 12.dp).size(18.dp), Color.White)
         }
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(programme?.title ?: " ", color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (programme != null) Text("${(programme.end - programme.start) / 60} min",
+            if (programme != null) Text(
+                (if (archive) "${position(time - programme.start)} / " else "") + "${(programme.end - programme.start) / 60} min",
                 color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp))
         }
-        ProgressRow(programme, now, Teal, 14, Modifier.padding(top = 6.dp))
+        if (archive && programme != null) SeekRow(programme, time, Modifier.padding(top = 6.dp))
+        else ProgressRow(programme, vm.now, Teal, 14, Modifier.padding(top = 6.dp))
     }
 }
 
@@ -336,8 +379,35 @@ fun Star(favorite: Boolean, modifier: Modifier) {
 
 /** Ikona tlačítka INFO, písmeno i v kruhu. */
 @Composable
-fun InfoIcon(modifier: Modifier) {
-    Canvas(modifier = modifier) { drawInfo(Color.White.copy(alpha = 0.65f)) }
+fun InfoIcon(modifier: Modifier, color: Color = Color.White.copy(alpha = 0.65f)) {
+    Canvas(modifier = modifier) { drawInfo(color) }
+}
+
+/** Ikona tlačítka Zpět: šipka doleva s ohybem. */
+@Composable
+private fun BackIcon(modifier: Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val p = Path()
+        p.moveTo(w * 0.36f, w * 0.1f)
+        p.lineTo(w * 0.1f, w * 0.36f)
+        p.lineTo(w * 0.36f, w * 0.62f)
+        p.moveTo(w * 0.1f, w * 0.36f)
+        p.lineTo(w * 0.62f, w * 0.36f)
+        p.cubicTo(w * 0.98f, w * 0.36f, w * 0.98f, w * 0.88f, w * 0.62f, w * 0.88f)
+        p.lineTo(w * 0.36f, w * 0.88f)
+        drawPath(p, Color.White, style = Stroke(w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** Pozastavený záznam, stejná ikona jako v telefonu. */
+@Composable
+fun PauseIcon(modifier: Modifier) {
+    Box(modifier = modifier.size(76.dp).panel(16.dp), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            repeat(2) { Box(modifier = Modifier.size(width = 8.dp, height = 28.dp).background(Teal, RoundedCornerShape(2.dp))) }
+        }
+    }
 }
 
 /** Zpětné sledování ⏪, stejná ikona jako v telefonu. */

@@ -51,7 +51,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
 
     // při přehrávání se nespustí spořič
     val window = (context as Activity).window
-    val playing = channel != null && !vm.failed && !vm.setupOpen
+    val playing = channel != null && !vm.failed && !vm.setupOpen && !vm.paused
     LaunchedEffect(playing) {
         if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -135,19 +135,21 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
             vm.typedChannel()?.title,
             Modifier.align(Alignment.Center)
         )
+        if (vm.paused && !vm.buffering && !vm.failed && !vm.listOpen && !vm.epgOpen && !vm.peek && vm.info != Info.DETAIL)
+            PauseIcon(Modifier.align(Alignment.Center))
         // klíč: po přepnutí a každých 10 s se údaje načtou znovu
         if (vm.streamInfoOpen) key(vm.now, vm.buffering) {
             StreamInfoPanel(vm.player, Modifier.align(Alignment.Center))
         }
         if (vm.info != Info.NONE && !vm.listOpen && !vm.epgOpen && !vm.failed) {
-            val (programme, next) = vm.programmes(channel)
+            val (programme, next) = vm.shownProgrammes(channel)
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (vm.info == Info.DETAIL) InfoDetail(vm, programme, next)
-                InfoBar(vm.numbers[vm.current], channel, channel.uri in vm.favorites, programme, vm.now)
+                InfoBar(vm, channel, programme)
             }
         }
     }

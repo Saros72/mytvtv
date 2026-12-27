@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.util.Log
 import androidx.media3.common.Format
-import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.FormatHolder
@@ -40,8 +39,9 @@ class TunedRenderersFactory(context: Context) : DefaultRenderersFactory(context)
 }
 
 /**
- * Při přepnutí mezi dvěma H.265 kanály nechává přehrávač stejný dekodér. Když se liší parametry obrazu,
- * některé TV pak kostičkují, proto takový kanál dostane nový. Změna kvality uvnitř kanálu ho nepotřebuje.
+ * Mezi kanály se stejným kodekem nechává přehrávač stejný dekodér. Když se liší parametry obrazu, některé TV pak
+ * kostičkují (H.265 na MediaTeku) nebo se zasekávají (H.264 na Amlogicu), proto takový kanál dostane nový.
+ * Změna kvality uvnitř kanálu ho nepotřebuje.
  */
 private class TunedVideoRenderer(builder: Builder) : MediaCodecVideoRenderer(builder) {
     private var newChannel = false
@@ -60,8 +60,7 @@ private class TunedVideoRenderer(builder: Builder) : MediaCodecVideoRenderer(bui
     override fun canReuseCodec(codecInfo: MediaCodecInfo, oldFormat: Format, newFormat: Format): DecoderReuseEvaluation {
         val result = super.canReuseCodec(codecInfo, oldFormat, newFormat)
         val same = oldFormat.initializationDataEquals(newFormat)
-        val fresh = newChannel && !same && newFormat.sampleMimeType == MimeTypes.VIDEO_H265 &&
-            result.result != DecoderReuseEvaluation.REUSE_RESULT_NO
+        val fresh = newChannel && !same && result.result != DecoderReuseEvaluation.REUSE_RESULT_NO
         // dočasně, čte se přes adb logcat -s myTV
         Log.i("myTV", "${describe(oldFormat)} -> ${describe(newFormat)}: kanál $newChannel, stejné parametry $same, " +
             if (fresh || result.result == DecoderReuseEvaluation.REUSE_RESULT_NO) "nový dekodér" else "stejný dekodér")

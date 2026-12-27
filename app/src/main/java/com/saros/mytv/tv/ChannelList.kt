@@ -140,8 +140,10 @@ private fun ChannelRow(
             }
             if (programme != null) {
                 Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-                ProgressRow(programme, now, if (playing) Teal else Color.White.copy(alpha = 0.5f), 11)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                // mezery nad pořadem a pod ním vypadají stejně velké
+                ProgressRow(programme, now, if (playing) Teal else Color.White.copy(alpha = 0.5f), 11,
+                    Modifier.padding(top = 3.5.dp))
             }
         }
     }

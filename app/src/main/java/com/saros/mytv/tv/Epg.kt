@@ -159,15 +159,38 @@ private const val FORMAT = 0x4D545635        // při změně formátu se stará 
 
 // soubor: FORMAT, popisy, kanály s pořady a na konci (4 bajty) místo, kde kanály začínají
 
-/** Zpracuje XMLTV a uloží ho do [target]. Bez jediného pořadu zůstane v [target] původní EPG. */
-fun importEpg(xml: File, target: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long): Epg {
+/**
+ * Zpracuje XMLTV a uloží ho do [target]. Bez jediného pořadu zůstane v [target] původní EPG.
+ * Když v novém souboru kanál chybí nebo končí dřív, s [keepOld] se doplní pořady z původního EPG.
+ */
+fun importEpg(
+    xml: File, target: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long, keepOld: Boolean = false
+): Epg {
     val tmp = File(target.path + ".tmp")
     val epg = DataOutputStream(tmp.outputStream().buffered()).use { o ->
         o.writeInt(FORMAT)
-        parseXmltv(xml, ids, titles, from, to, o).also { writeChannels(o, it) }
+        var new = parseXmltv(xml, ids, titles, from, to, o)
+        if (keepOld && new.programmes.isNotEmpty()) new = fillFromOld(new, target, ids, titles, from, o)
+        new.also { writeChannels(o, it) }
     }
     if (epg.programmes.isEmpty()) tmp.delete() else tmp.renameTo(target)
     return epg
+}
+
+/** Z původního EPG v [file] vezme jen kanály, které ještě mají co vysílat, a jen pořady po konci těch nových. */
+private fun fillFromOld(new: Epg, file: File, ids: Set<String>, titles: Set<String>, from: Long, descs: DataOutputStream): Epg {
+    val old = readEpg(file)
+    val now = System.currentTimeMillis() / 1000
+    val wanted = ids + old.names.filterKeys { it in titles }.values
+    val programmes = HashMap(new.programmes)
+    for ((id, list) in old.programmes) {
+        val known = new.programmes[id].orEmpty()
+        val since = known.lastOrNull()?.end ?: from
+        if (id !in wanted || since >= list.last().end || list.last().end <= now) continue
+        programmes[id] = known + list.filter { if (known.isEmpty()) it.end > from else it.start >= since }
+            .map { it.copy(desc = writeDesc(descs, it.title, readDesc(file, it))) }
+    }
+    return Epg(programmes, old.names.filterValues { it in programmes } + new.names)
 }
 
 /** Před popisem je otisk názvu, aby se po výměně souboru neukázal popis jiného pořadu. */

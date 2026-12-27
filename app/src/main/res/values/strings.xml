@@ -123,4 +123,29 @@
     <string name="help_show_6">News and Weather</string>
     <string name="help_show_7">Night Concert</string>
     <string name="help_description">Two friends set out across the ridge, even though the forecast promises snow.</string>
+
+    <!-- návod v telefonu -->
+    <string name="phone_intro_title">myTV is for your TV</string>
+    <string name="phone_intro_text">This phone app is a guide: how to install myTV on your TV, how to add a playlist and how to use the remote.</string>
+    <string name="phone_intro_need">You need a TV with Android TV or Google TV. The app contains no channels, you need your own playlist.</string>
+    <string name="phone_start">Start</string>
+    <string name="phone_next">Next</string>
+    <string name="phone_restart">Start over</string>
+    <string name="phone_install">Installing on your TV</string>
+    <string name="phone_install_pick">In the Play Store, choose your TV for myTV</string>
+    <string name="phone_install_tap">Tap Install</string>
+    <string name="phone_install_done">In a moment you will find it on the TV</string>
+    <string name="phone_store">Play Store</string>
+    <string name="phone_store_where">Where to install</string>
+    <string name="phone_store_phone">Phone</string>
+    <string name="phone_store_tv">TV</string>
+    <string name="phone_store_install">Install</string>
+    <string name="phone_store_installing">Installing…</string>
+    <string name="phone_setup">Playlist and EPG</string>
+    <string name="phone_setup_open">Start myTV on the TV, it shows a QR code</string>
+    <string name="phone_setup_scan">Scan the code with your phone</string>
+    <string name="phone_setup_link">Open the address it finds</string>
+    <string name="phone_setup_playlist">Enter the address of your playlist</string>
+    <string name="phone_setup_epg">EPG is the programme guide, you can leave it empty</string>
+    <string name="phone_setup_save">Save and the channels start on the TV</string>
 </resources>

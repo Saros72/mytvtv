@@ -53,13 +53,13 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private const val READ_MS = 700L            // na přečtení věty, než se tlačítko stiskne
+const val READ_MS = 700L            // na přečtení věty, než se tlačítko stiskne
 private const val HOLD_MS = 900
-private const val LOOK_MS = 2400L           // na prohlédnutí výsledku
+const val LOOK_MS = 2400L           // na prohlédnutí výsledku
 
 private val Background = Color(0xFF0B0F15)
 private val Dark = Color(0xFF0B0F15)
-private val Dim = Color.White.copy(alpha = 0.6f)
+val Dim = Color.White.copy(alpha = 0.6f)
 private val KeyColor = Color(0xFF29313E)
 private val KeyUsed = Color(0xFF374356)
 
@@ -89,35 +89,55 @@ fun HelpScreen(page: Int, onNext: () -> Unit) {
     }
 }
 
-@Composable
-private fun Demo(step: HelpStep, onNext: () -> Unit) {
-    var index by remember { mutableIntStateOf(0) }
-    var scene by remember { mutableStateOf(step.start) }
-    var pressed by remember { mutableStateOf(false) }
-    val hold = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+/** Přehrávání jedné ukázky, společné pro televizi i telefon. */
+class DemoState(private val step: HelpStep) {
+    private var index by mutableIntStateOf(0)
+    private var current by mutableStateOf(step.start)
+    private var pressed by mutableStateOf(false)
+    private val progress = Animatable(0f)
+
+    val frame: Frame get() = step.frames[index]
+    val press: Btn? get() = if (pressed) frame.press else null
+    val hold: Float get() = if (pressed && frame.hold) progress.value else 0f
+
+    /** Obrazovka TV. Při držení šipky se záznam posouvá plynule. */
+    val scene: Scene get() {
+        val from = current.archive
+        val to = frame.scene.archive
+        return if (pressed && frame.hold && from != null && to != null) current.copy(archive = from + (to - from) * progress.value)
+        else current
+    }
+
+    suspend fun play() {
+        current = step.start
+        pressed = false
+        progress.snapTo(0f)
         step.frames.forEachIndexed { k, f ->
             index = k
             if (f.press != null) {
                 delay(READ_MS)
                 pressed = true
-                if (f.hold) hold.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) else delay(200)
+                if (f.hold) progress.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) else delay(200)
             }
-            scene = f.scene
+            current = f.scene
             delay(250)
             pressed = false
-            hold.snapTo(0f)
+            progress.snapTo(0f)
             delay(LOOK_MS)
         }
+    }
+}
+
+@Composable
+private fun Demo(step: HelpStep, onNext: () -> Unit) {
+    val demo = remember { DemoState(step) }
+    LaunchedEffect(Unit) {
+        demo.play()
         onNext()
     }
 
-    val frame = step.frames[index]
-    val holding = pressed && frame.hold
-    val from = scene.archive
-    val to = frame.scene.archive
-    // při držení šipky se záznam posouvá plynule
-    MiniTv(if (holding && from != null && to != null) scene.copy(archive = from + (to - from) * hold.value) else scene)
+    val frame = demo.frame
+    MiniTv(demo.scene)
     Text(stringResource(step.title), color = Dim, fontSize = 15.sp, maxLines = 1,
         modifier = Modifier.offset(44.dp, 392.dp))
     Row(modifier = Modifier.offset(44.dp, 416.dp).width(630.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,7 +145,7 @@ private fun Demo(step: HelpStep, onNext: () -> Unit) {
             modifier = Modifier.weight(1f, fill = false))
         if (frame.replay) ReplayIcon(Modifier.padding(start = 12.dp).size(26.dp))
     }
-    Remote(step.keys, if (pressed) frame.press else null) { if (holding) hold.value else 0f }
+    Remote(step.keys, demo.press, Modifier.offset(706.dp, 24.dp)) { demo.hold }
 }
 
 // --- ovladač ---
@@ -152,9 +172,9 @@ private fun colorOf(b: Btn): Color? = when (b) {
 
 /** [used] = tlačítka ukázky, null = svítí všechna. [hold] = 0–1, jak dlouho už se tlačítko drží. */
 @Composable
-private fun Remote(used: Set<Btn>?, pressed: Btn?, hold: () -> Float) {
+fun Remote(used: Set<Btn>?, pressed: Btn?, modifier: Modifier, hold: () -> Float) {
     val shape = RoundedCornerShape(34.dp)
-    Box(modifier = Modifier.at(706, 24, 204, 492).background(Color(0xFF171C25), shape).border(1.dp, Color(0xFF2C3543), shape)) {
+    Box(modifier = modifier.size(204.dp, 492.dp).background(Color(0xFF171C25), shape).border(1.dp, Color(0xFF2C3543), shape)) {
         Box(modifier = Modifier.at(17, 44, 170, 162).background(Color(0xFF11151C), RoundedCornerShape(81.dp)))
         for (k in REMOTE) {
             val lit = used == null || k.btn in used
@@ -224,7 +244,7 @@ private fun Arrow(degrees: Float, color: Color) {
     }
 }
 
-// --- nakreslená TV, vnitřek má 590 × 328 dp ---
+// --- nakreslená TV, vnitřek má v televizi 590 × 328 dp, v telefonu 480 × 270 dp ---
 
 private val SHOWS = listOf(R.string.help_show_1, R.string.help_show_2, R.string.help_show_3, R.string.help_show_4)
 
@@ -244,6 +264,13 @@ private fun channelName(channel: Int) = stringResource(R.string.help_channel, 11
 private fun MiniTv(s: Scene) {
     val shape = RoundedCornerShape(12.dp)
     Box(modifier = Modifier.at(44, 36, 600, 338).background(Color(0xFF20262F), shape).padding(5.dp).clip(RoundedCornerShape(7.dp))) {
+        TvScreen(s)
+    }
+}
+
+@Composable
+fun TvScreen(s: Scene) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Picture(s.channel)
         if (s.clock) Text("20:41", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 20.dp, top = 16.dp).panel(8.dp).padding(horizontal = 11.dp, vertical = 5.dp))
@@ -425,11 +452,11 @@ private fun Overview() {
         }
         Text(stringResource(R.string.help_note), color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    Remote(null, null) { 0f }
+    Remote(null, null, Modifier.offset(706.dp, 24.dp)) { 0f }
 }
 
 @Composable
-private fun KeyCap(btn: Btn) {
+fun KeyCap(btn: Btn) {
     val color = colorOf(btn)
     if (color != null) Box(modifier = Modifier.size(30.dp, 15.dp).background(color, RoundedCornerShape(5.dp)))
     else Box(

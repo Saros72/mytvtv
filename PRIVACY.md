@@ -6,7 +6,7 @@ Effective date: 27 December 2026
 Developer: Petr Sárka  
 Contact: mp3video.saros@gmail.com
 
-This policy applies to the application **myTV** for Android TV (`com.saros.mytv.tv`).
+This policy applies to the application **myTV** for Android TV (`com.saros.mytv.tv`). On a phone, the same app only shows a guide: it stores nothing and sends nothing.
 
 ## Summary
 
@@ -59,7 +59,7 @@ Platí od: 27. prosince 2026
 Vývojář: Petr Sárka  
 Kontakt: mp3video.saros@gmail.com
 
-Tyto zásady platí pro aplikaci **myTV** pro Android TV (`com.saros.mytv.tv`).
+Tyto zásady platí pro aplikaci **myTV** pro Android TV (`com.saros.mytv.tv`). V telefonu tatáž aplikace ukazuje jen návod: nic neukládá a nic neposílá.
 
 ## Stručně
 

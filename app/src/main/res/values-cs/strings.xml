@@ -122,4 +122,29 @@
     <string name="help_show_6">Zprávy a počasí</string>
     <string name="help_show_7">Noční koncert</string>
     <string name="help_description">Dva kamarádi se vydají přes hřeben, i když předpověď slibuje sníh.</string>
+
+    <!-- návod v telefonu -->
+    <string name="phone_intro_title">myTV je pro vaši televizi</string>
+    <string name="phone_intro_text">V telefonu najdete návod: jak ji do televize nainstalovat, jak zadat playlist a jak se ovládá.</string>
+    <string name="phone_intro_need">Televize musí mít Android TV nebo Google TV. Žádné kanály v aplikaci nejsou, potřebujete vlastní playlist.</string>
+    <string name="phone_start">Začít</string>
+    <string name="phone_next">Další</string>
+    <string name="phone_restart">Od začátku</string>
+    <string name="phone_install">Instalace do televize</string>
+    <string name="phone_install_pick">V Obchodě Play vyberte u myTV svou televizi</string>
+    <string name="phone_install_tap">Klepněte na Instalovat</string>
+    <string name="phone_install_done">Za chvíli ji najdete na televizi</string>
+    <string name="phone_store">Obchod Play</string>
+    <string name="phone_store_where">Kam nainstalovat</string>
+    <string name="phone_store_phone">Telefon</string>
+    <string name="phone_store_tv">Televize</string>
+    <string name="phone_store_install">Instalovat</string>
+    <string name="phone_store_installing">Instaluje se…</string>
+    <string name="phone_setup">Playlist a EPG</string>
+    <string name="phone_setup_open">Spusťte myTV na televizi, ukáže QR kód</string>
+    <string name="phone_setup_scan">Telefonem kód naskenujte</string>
+    <string name="phone_setup_link">Otevřete nalezenou adresu</string>
+    <string name="phone_setup_playlist">Vyplňte adresu svého playlistu</string>
+    <string name="phone_setup_epg">EPG je program pořadů, vyplnit ho nemusíte</string>
+    <string name="phone_setup_save">Uložte a na televizi se spustí kanály</string>
 </resources>

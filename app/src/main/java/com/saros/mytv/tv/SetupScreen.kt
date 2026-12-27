@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
@@ -119,12 +120,12 @@ private fun Card(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun QrCode(content: String) {
+fun QrCode(content: String, side: Dp = 180.dp) {
     val matrix = remember(content) {
         QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
     }
     Box(modifier = Modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp)) {
-        Canvas(modifier = Modifier.size(180.dp)) {
+        Canvas(modifier = Modifier.size(side)) {
             val cell = floor(size.width / matrix.width)
             val start = (size.width - cell * matrix.width) / 2
             for (y in 0 until matrix.height) for (x in 0 until matrix.width) {

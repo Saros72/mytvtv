@@ -87,6 +87,8 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
 
+        if (vm.radio && channel != null && !vm.failed) RadioScreen(channel.title, vm.song, vm.levels)
+
         if (!vm.setupOpen) when {
             channel == null -> if (loaderDue) Loader(stringResource(R.string.loading_channels))
             vm.failed -> ErrorPanel(channel.title)

@@ -8,13 +8,17 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 
-/** Výchozí přehrávání, jen s vlastním rozhodnutím, kdy obraz potřebuje nový dekodér. */
-class TunedRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+/** Výchozí přehrávání, jen s vlastním rozhodnutím, kdy obraz potřebuje nový dekodér, a s hlasitostí pro sloupce u rádia. */
+class TunedRenderersFactory(context: Context, private val levels: AudioLevels) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
+        super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { LevelsAudioSink(it, levels) }
+
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,

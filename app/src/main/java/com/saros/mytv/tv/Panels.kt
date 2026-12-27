@@ -422,7 +422,7 @@ fun ToolIcon(tool: Tool, color: Color, modifier: Modifier) {
             Tool.CLOCK -> drawClock(color)
             Tool.TRACKS -> drawTracks(color)
             Tool.STREAM_INFO -> drawInfo(color)
-            Tool.SETTINGS -> drawGear(color)
+            Tool.SETTINGS -> drawSliders(color)
             Tool.HELP -> drawHelp(color)
         }
     }
@@ -511,21 +511,27 @@ private fun DrawScope.drawInfo(c: Color) {
     drawLine(c, Offset(w / 2, w * 0.45f), Offset(w / 2, w * 0.73f), strokeWidth = w * 0.1f, cap = StrokeCap.Round)
 }
 
-/** Zvuk a titulky: bublina s řádky textu. */
+/** Zvuk a titulky: reproduktor a pod ním řádek titulků. */
 private fun DrawScope.drawTracks(c: Color) {
     val w = size.width
-    val p = Path()
-    p.moveTo(w * 0.05f, w * 0.13f)
-    p.lineTo(w * 0.95f, w * 0.13f)
-    p.lineTo(w * 0.95f, w * 0.73f)
-    p.lineTo(w * 0.5f, w * 0.73f)
-    p.lineTo(w * 0.28f, w * 0.93f)
-    p.lineTo(w * 0.28f, w * 0.73f)
-    p.lineTo(w * 0.05f, w * 0.73f)
-    p.close()
-    drawPath(p, c, style = Stroke(w * 0.09f, join = StrokeJoin.Round))
-    drawLine(c, Offset(w * 0.25f, w * 0.34f), Offset(w * 0.75f, w * 0.34f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-    drawLine(c, Offset(w * 0.25f, w * 0.53f), Offset(w * 0.58f, w * 0.53f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+    val stroke = Stroke(w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val speaker = Path()
+    speaker.moveTo(w * 0.08f, w * 0.25f)
+    speaker.lineTo(w * 0.22f, w * 0.25f)
+    speaker.lineTo(w * 0.42f, w * 0.09f)
+    speaker.lineTo(w * 0.42f, w * 0.61f)
+    speaker.lineTo(w * 0.22f, w * 0.45f)
+    speaker.lineTo(w * 0.08f, w * 0.45f)
+    speaker.close()
+    drawPath(speaker, c, style = stroke)
+    val waves = Path()
+    waves.moveTo(w * 0.57f, w * 0.23f)
+    waves.cubicTo(w * 0.63f, w * 0.31f, w * 0.63f, w * 0.39f, w * 0.57f, w * 0.47f)
+    waves.moveTo(w * 0.72f, w * 0.12f)
+    waves.cubicTo(w * 0.84f, w * 0.27f, w * 0.84f, w * 0.43f, w * 0.72f, w * 0.58f)
+    drawPath(waves, c, style = stroke)
+    drawLine(c, Offset(w * 0.08f, w * 0.86f), Offset(w * 0.56f, w * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+    drawLine(c, Offset(w * 0.74f, w * 0.86f), Offset(w * 0.92f, w * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawHelp(c: Color) {
@@ -539,13 +545,13 @@ private fun DrawScope.drawHelp(c: Color) {
     drawCircle(c, radius = w * 0.055f, center = Offset(w / 2, w * 0.75f))
 }
 
-private fun DrawScope.drawGear(c: Color) {
+/** Nastavení: tři posuvníky. */
+private fun DrawScope.drawSliders(c: Color) {
     val w = size.width
-    drawCircle(c, radius = w * 0.2f, style = Stroke(w * 0.09f))
-    for (k in 0 until 8) {
-        val a = Math.toRadians(k * 45.0)
-        val d = Offset(cos(a).toFloat(), sin(a).toFloat())
-        drawLine(c, center + d * (w * 0.32f), center + d * (w * 0.45f), strokeWidth = w * 0.13f, cap = StrokeCap.Round)
+    val r = w * 0.11f
+    for ((y, x) in listOf(0.18f to 0.68f, 0.5f to 0.32f, 0.82f to 0.6f)) {
+        drawCircle(c, radius = r, center = Offset(w * x, w * y), style = Stroke(w * 0.09f))
+        drawLine(c, Offset(w * 0.08f, w * y), Offset(w * x - r, w * y), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+        drawLine(c, Offset(w * x + r, w * y), Offset(w * 0.92f, w * y), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
     }
-    drawCircle(c, radius = w * 0.34f, style = Stroke(w * 0.08f))
 }

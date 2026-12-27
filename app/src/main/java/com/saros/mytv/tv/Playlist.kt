@@ -16,7 +16,8 @@ data class Channel(
     val epgShift: Double = 0.0,                     // tvg-shift (hodiny)
     val number: Int? = null,                        // tvg-chno
     val headers: Map<String, String> = emptyMap(),  // User-Agent, Referer
-    val catchupSource: String? = null
+    val catchupSource: String? = null,
+    val radio: Boolean = false                      // radio="true"
 )
 
 class Playlist(val channels: List<Channel>, val epgUrl: String?)
@@ -62,7 +63,8 @@ fun parseM3u(lines: Sequence<String>): Playlist {
                     epgShift = (attr("tvg-shift") ?: header["tvg-shift"])?.toDoubleOrNull() ?: 0.0,
                     number = attr("tvg-chno")?.toIntOrNull()?.takeIf { it > 0 },
                     headers = headers,
-                    catchupSource = attr("catchup-source")
+                    catchupSource = attr("catchup-source"),
+                    radio = attr("radio").equals("true", ignoreCase = true)
                 )
                 attrs = emptyMap(); headers = HashMap(); title = ""; group = ""
             }

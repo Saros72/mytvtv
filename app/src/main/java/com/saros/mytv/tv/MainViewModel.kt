@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -221,8 +222,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var playlistChecked = 0L
     private var server: SetupServer? = null
 
+    // --- rádio ---
+    var radio by mutableStateOf(false)                          // stream má jen zvuk
+        private set
+    var song by mutableStateOf("")                              // interpret a skladba, pokud je rádio posílá
+        private set
+    val levels = AudioLevels()
+    private val radios = HashSet<String>()                      // adresy, u kterých už se ukázalo, že jsou rádio
+
     private val sources = TunedMediaSourceFactory(app)
-    val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app), sources)
+    val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app, levels), sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -253,12 +262,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                if (tracks.groups.isNotEmpty()) showRadio(
+                    tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO } && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO })
                 fun of(type: Int) = tracks.groups.filter { it.type == type && it.isSupported }
                 audioTracks = of(C.TRACK_TYPE_AUDIO)
                 textTracks = of(C.TRACK_TYPE_TEXT)
                 restoreTrack(C.TRACK_TYPE_AUDIO, audioTracks)
                 restoreTrack(C.TRACK_TYPE_TEXT, textTracks)
                 if (tracksOpen && trackPos >= trackRows(trackColumn)) showTrackColumn(trackColumn)
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                song = listOfNotNull(mediaMetadata.artist, mediaMetadata.title)
+                    .map { it.trim(' ', '-') }.filter { it.isNotEmpty() }.joinToString(" – ")
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -484,6 +500,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun play(index: Int, group: String = activeGroup) {
         val ch = channels.getOrNull(index) ?: return
         if (current >= 0 && index != current) previous = current
+        if (channels.getOrNull(current)?.uri != ch.uri) {
+            radio = ch.radio || ch.uri in radios
+            levels.active = radio
+            song = ""
+        }
         current = index
         activeGroup = if (index in indexesOf(group)) group else ch.group
         prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
@@ -492,6 +513,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Nové spuštění živého vysílání nebo záznamu. */
+    /** Podle stop ve streamu. Zapamatuje se, aby se příště rádio ukázalo hned po přepnutí. */
+    private fun showRadio(on: Boolean) {
+        val uri = channels.getOrNull(current)?.uri ?: return
+        if (on) radios += uri else radios -= uri
+        radio = on
+        levels.active = on
+    }
+
     private fun connect() {
         seekJob?.cancel()
         seekJob = null

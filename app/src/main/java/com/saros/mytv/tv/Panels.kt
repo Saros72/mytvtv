@@ -350,17 +350,18 @@ private fun channelsName(count: Int): String? = when (count) {
 }
 
 @Composable
-fun StreamInfoPanel(player: Player, modifier: Modifier) {
+fun StreamInfoPanel(player: Player, size: IntArray, modifier: Modifier) {
     val rows = streamRows(player, stringResource(R.string.stream_direct))
+    size[0] = maxOf(size[0], rows.size)
     Column(modifier = modifier.width(440.dp).panel().padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(stringResource(R.string.stream_info), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 8.dp))
-        if (rows.isEmpty()) Text(stringResource(R.string.no_stream_info), color = Color.White.copy(alpha = 0.5f),
-            fontSize = 16.sp, fontStyle = FontStyle.Italic)
-        for ((label, value) in rows) {
+        for (i in 0 until size[0]) {
+            val row = rows.getOrNull(i)
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(stringResource(label), color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, modifier = Modifier.weight(1f))
-                Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
+                Text(row?.let { stringResource(it.first) } ?: "", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp,
+                    modifier = Modifier.weight(1f))
+                Text(row?.second ?: "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
             }
         }
     }
@@ -422,7 +423,7 @@ private fun bitrate(f: Format): String? {
     }
 }
 
-/** Hvězdička: oblíbený bílá, jinak jen šedý obrys. */
+/** Hvězdička: oblíbený bílá, jinak jen obrys stejný jako u ikony info. */
 @Composable
 fun Star(favorite: Boolean, modifier: Modifier) {
     Canvas(modifier = modifier) {
@@ -437,8 +438,8 @@ fun Star(favorite: Boolean, modifier: Modifier) {
         }
         p.close()
         if (favorite) drawPath(p, Color.White)
-        drawPath(p, Color.White.copy(alpha = if (favorite) 1f else 0.35f),
-            style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
+        drawPath(p, Color.White.copy(alpha = if (favorite) 1f else 0.65f),
+            style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
     }
 }
 

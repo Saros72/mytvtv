@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,7 +67,8 @@ fun ListPanel(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.offset(y = if (subtitle == null) 1.dp else 0.dp))
                     if (subtitle != null) Text(subtitle, color = subtitleColor, fontSize = 14.sp, maxLines = 1)
                 }
                 Arrow("›", right)
@@ -78,7 +80,8 @@ fun ListPanel(
 
 @Composable
 private fun Arrow(glyph: String, visible: Boolean) {
-    Text(glyph, color = if (visible) Color.White else Color.Transparent, fontSize = 28.sp, fontWeight = FontWeight.Light)
+    Text(glyph, color = if (visible) Color.White else Color.Transparent, fontSize = 28.sp, fontWeight = FontWeight.Light,
+        modifier = Modifier.offset(y = (-1.5).dp))      // znak sedí v řádku níž, než je jeho střed
 }
 
 /** Jen viditelné řádky, bez animací: každý stisk se projeví hned. */
@@ -137,7 +140,7 @@ private fun ChannelRow(
             }
             if (programme != null) {
                 Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
                 ProgressRow(programme, now, if (playing) Teal else Color.White.copy(alpha = 0.5f), 11)
             }
         }

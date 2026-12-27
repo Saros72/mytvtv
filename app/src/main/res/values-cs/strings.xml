@@ -10,7 +10,6 @@
     <string name="up_next">NÁSLEDUJE</string>
     <string name="no_channel">Kanál neexistuje</string>
     <string name="stream_info">Informace o streamu</string>
-    <string name="no_stream_info">Údaje zatím nejsou k dispozici</string>
     <string name="stream_type">Typ streamu</string>
     <string name="stream_direct">Přímý stream</string>
     <string name="resolution">Rozlišení</string>

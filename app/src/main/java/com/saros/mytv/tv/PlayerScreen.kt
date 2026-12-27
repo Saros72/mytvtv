@@ -139,8 +139,9 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
         if (vm.paused && !vm.tracksOpen && !vm.buffering && !vm.failed && !vm.listOpen && !vm.epgOpen && !vm.peek && vm.info != Info.DETAIL)
             PauseIcon(Modifier.align(Alignment.Center))
         // klíč: po přepnutí a každých 10 s se údaje načtou znovu
-        if (vm.streamInfoOpen) key(vm.now, vm.buffering) {
-            StreamInfoPanel(vm.player, Modifier.align(Alignment.Center))
+        if (vm.streamInfoOpen) {
+            val size = remember { intArrayOf(6) }       // počet řádků; při přepínání se panel nezmenšuje
+            key(vm.now, vm.buffering) { StreamInfoPanel(vm.player, size, Modifier.align(Alignment.Center)) }
         }
         if (vm.info != Info.NONE && !vm.listOpen && !vm.epgOpen && !vm.failed) {
             val (programme, next) = vm.shownProgrammes(channel)

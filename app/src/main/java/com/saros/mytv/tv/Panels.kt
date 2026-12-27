@@ -70,7 +70,7 @@ fun hhmm(sec: Long): String = Instant.ofEpochSecond(sec).atZone(ZoneId.systemDef
 
 private fun times(p: Programme) = "${hhmm(p.start)} – ${hhmm(p.end)} / ${(p.end - p.start) / 60} min"
 
-private fun Modifier.panel(radius: Dp = 12.dp) = this
+fun Modifier.panel(radius: Dp = 12.dp) = this
     .background(PanelBg, RoundedCornerShape(radius))
     .border(1.dp, CardActive, RoundedCornerShape(radius))
 
@@ -244,15 +244,7 @@ fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
                     .border(2.dp, if (t == selected) Teal else Color.Transparent, shape),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(28.dp)) {
-                    when (t) {
-                        Tool.CLOCK -> drawClock(color)
-                        Tool.TRACKS -> drawTracks(color)
-                        Tool.STREAM_INFO -> drawInfo(color)
-                        Tool.SETTINGS -> drawGear(color)
-                        Tool.HELP -> drawHelp(color)
-                    }
-                }
+                ToolIcon(t, color, Modifier.size(28.dp))
             }
         }
     }
@@ -423,6 +415,19 @@ private fun bitrate(f: Format): String? {
     }
 }
 
+@Composable
+fun ToolIcon(tool: Tool, color: Color, modifier: Modifier) {
+    Canvas(modifier = modifier) {
+        when (tool) {
+            Tool.CLOCK -> drawClock(color)
+            Tool.TRACKS -> drawTracks(color)
+            Tool.STREAM_INFO -> drawInfo(color)
+            Tool.SETTINGS -> drawGear(color)
+            Tool.HELP -> drawHelp(color)
+        }
+    }
+}
+
 /** Hvězdička: oblíbený bílá, jinak jen obrys stejný jako u ikony info. */
 @Composable
 fun Star(favorite: Boolean, modifier: Modifier) {
@@ -451,7 +456,7 @@ fun InfoIcon(modifier: Modifier, color: Color = Color.White.copy(alpha = 0.65f))
 
 /** Ikona tlačítka Zpět: šipka doleva s ohybem. */
 @Composable
-private fun BackIcon(modifier: Modifier) {
+fun BackIcon(modifier: Modifier, color: Color = Color.White) {
     Canvas(modifier = modifier) {
         val w = size.width
         val p = Path()
@@ -462,7 +467,7 @@ private fun BackIcon(modifier: Modifier) {
         p.lineTo(w * 0.62f, w * 0.36f)
         p.cubicTo(w * 0.98f, w * 0.36f, w * 0.98f, w * 0.88f, w * 0.62f, w * 0.88f)
         p.lineTo(w * 0.36f, w * 0.88f)
-        drawPath(p, Color.White, style = Stroke(w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(p, color, style = Stroke(w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

@@ -142,6 +142,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var detailLine = 0                                      // výška řádku popisu (px), nastaví InfoDetail
     var detailTarget by mutableIntStateOf(0)                // kam se má popis posunout (px)
         private set
+    var helpPage by mutableIntStateOf(-1)                   // nápověda: ukázka nebo na konci přehled, -1 = zavřená
+        private set
     var toolsOpen by mutableStateOf(false)
         private set
     var tool by mutableStateOf(Tool.CLOCK)                  // označená ikona
@@ -344,6 +346,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             playlistChecked = System.currentTimeMillis()
             prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).apply()
             useChannels(list)
+            if (!prefs.getBoolean("helpSeen", false)) openHelp()        // poprvé hned po zadání adres
             updateGuide()
             updateEpg(force = true)
         } catch (e: Exception) {
@@ -728,6 +731,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTop(): Boolean {
         when {
             setupOpen && current >= 0 -> closeSetup()
+            helpPage >= 0 -> closeHelp()
             number.isNotEmpty() -> clearNumber()
             peek -> peek = false
             listOpen -> listOpen = false
@@ -855,6 +859,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (epgPos + dir !in epgItems.indices) return
         epgPos += dir
         epgTop = fitTop(epgTop, epgPos, epgItems.size)
+    }
+
+    // --- nápověda ---
+
+    /** Kanál pod nápovědou běží dál, jen je ztlumený. */
+    private fun openHelp() {
+        closePanels()
+        helpPage = 0
+        player.volume = 0f
+        prefs.edit().putBoolean("helpSeen", true).apply()
+    }
+
+    private fun closeHelp() {
+        helpPage = -1
+        player.volume = 1f
+    }
+
+    /** Další ukázka, na poslední stránce se zastaví. */
+    fun nextHelp() {
+        if (helpPage in 0 until HELP_PAGES - 1) helpPage++
+    }
+
+    private fun onHelpKey(code: Int, press: Boolean): Boolean {
+        // hlasitost, Zpět a ostatní nechat systému
+        if (code !in OK_KEYS && code !in KEYS && digitOf(code) == null && Tool.entries.none { it.key == code }) return false
+        if (press) when {
+            code == KeyEvent.KEYCODE_DPAD_LEFT -> helpPage = (helpPage - 1).coerceAtLeast(0)
+            code == KeyEvent.KEYCODE_DPAD_RIGHT -> nextHelp()
+            code in OK_KEYS -> if (helpPage == HELP_PAGES - 1) closeHelp() else nextHelp()
+        }
+        return true
     }
 
     // --- zvuk a titulky ---
@@ -1017,6 +1052,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (setupOpen || channels.isEmpty()) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         val first = e.repeatCount == 0
+        if (helpPage >= 0) return onHelpKey(e.keyCode, down && first)
         if (e.keyCode in OK_KEYS) {
             if (down && first) {
                 okJob?.cancel()
@@ -1149,7 +1185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 streamInfoOpen = !open
             }
             Tool.SETTINGS -> openSetup()
-            Tool.HELP -> {}         // nápověda k ovládání přijde později
+            Tool.HELP -> openHelp()
         }
     }
 }

@@ -49,9 +49,9 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         }
     }
 
-    // při přehrávání se nespustí spořič
+    // při přehrávání a v nápovědě se nespustí spořič
     val window = (context as Activity).window
-    val playing = channel != null && !vm.failed && !vm.setupOpen && !vm.paused
+    val playing = vm.helpPage >= 0 || channel != null && !vm.failed && !vm.setupOpen && !vm.paused
     LaunchedEffect(playing) {
         if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -103,6 +103,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         else if (vm.listOpen) ChannelList(vm)
         else if (vm.epgOpen && channel != null) EpgList(vm, channel)
         if (vm.setupOpen) SetupScreen(vm)
+        if (vm.helpPage >= 0) HelpScreen(vm.helpPage, vm::nextHelp)
         if (lastBack > 0 && vm.info == Info.NONE) Hint(
             stringResource(R.string.press_back_again),
             Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)

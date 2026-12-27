@@ -1,12 +1,12 @@
 package com.saros.mytv.tv
 
-/** Tlačítka nakresleného ovladače. CH a DIGITS jsou jen popisky do přehledu. */
+/** Tlačítka nakresleného ovladače. CH, DIGITS a PLAY jsou jen popisky do přehledu. */
 enum class Btn(val label: String = "") {
     RED, GREEN, YELLOW, BLUE,
     UP, LEFT, OK("OK"), RIGHT, DOWN,
     BACK, INFO("INFO"), CH_UP("CH +"), CH_DOWN("CH –"),
     N1("1"), N2("2"), N3("3"), N4("4"), N5("5"), N6("6"), N7("7"), N8("8"), N9("9"), N0("0"),
-    CH("CH ±"), DIGITS("0–9")
+    CH("CH ±"), DIGITS("0–9"), PLAY
 }
 
 /** Délka záznamu v ukázce v sekundách. */
@@ -98,6 +98,7 @@ val HELP_ROWS = listOf(
     HelpRow(listOf(Btn.DOWN), R.string.help_row_down, replay = true),
     HelpRow(listOf(Btn.INFO), R.string.help_row_info),
     HelpRow(listOf(Btn.DIGITS), R.string.help_row_digits),
+    HelpRow(listOf(Btn.PLAY), R.string.help_row_play),
     HelpRow(listOf(Btn.RED), R.string.help_row_red),
     HelpRow(listOf(Btn.GREEN), R.string.help_row_green),
     HelpRow(listOf(Btn.YELLOW), R.string.stream_info),

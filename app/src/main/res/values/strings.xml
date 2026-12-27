@@ -105,6 +105,7 @@
     <string name="help_row_down">Channel’s guide and replay</string>
     <string name="help_row_info">Programme description, also in lists</string>
     <string name="help_row_digits">Channel number, 0 alone for the previous channel</string>
+    <string name="help_row_play">Pause and resume</string>
     <string name="help_row_red">Clock</string>
     <string name="help_row_green">Audio and subtitles</string>
     <string name="help_row_blue">Settings</string>

@@ -2,7 +2,6 @@ package com.saros.mytv.tv
 
 import android.content.Context
 import android.os.Handler
-import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -65,13 +64,8 @@ private class TunedVideoRenderer(builder: Builder) : MediaCodecVideoRenderer(bui
         val result = super.canReuseCodec(codecInfo, oldFormat, newFormat)
         val same = oldFormat.initializationDataEquals(newFormat)
         val fresh = newChannel && !same && result.result != DecoderReuseEvaluation.REUSE_RESULT_NO
-        // dočasně, čte se přes adb logcat -s myTV
-        Log.i("myTV", "${describe(oldFormat)} -> ${describe(newFormat)}: kanál $newChannel, stejné parametry $same, " +
-            if (fresh || result.result == DecoderReuseEvaluation.REUSE_RESULT_NO) "nový dekodér" else "stejný dekodér")
         if (!fresh) return result
         return DecoderReuseEvaluation(codecInfo.name, oldFormat, newFormat,
             DecoderReuseEvaluation.REUSE_RESULT_NO, DecoderReuseEvaluation.DISCARD_REASON_APP_OVERRIDE)
     }
-
-    private fun describe(f: Format) = "${f.sampleMimeType} ${f.codecs} ${f.width}x${f.height} ${f.frameRate} fps ${f.colorInfo}"
 }

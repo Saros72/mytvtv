@@ -104,6 +104,7 @@
     <string name="help_row_down">Program kanálu a zpětné přehrávání</string>
     <string name="help_row_info">Popis pořadu, i v seznamech</string>
     <string name="help_row_digits">Číslo kanálu, samotná 0 předchozí kanál</string>
+    <string name="help_row_play">Pozastavit a pustit</string>
     <string name="help_row_red">Hodiny</string>
     <string name="help_row_green">Zvuk a titulky</string>
     <string name="help_row_blue">Nastavení</string>

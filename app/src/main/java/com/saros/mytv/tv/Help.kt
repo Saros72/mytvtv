@@ -194,6 +194,13 @@ private fun KeyFace(btn: Btn, color: Color, fontSize: Int) {
         Btn.DOWN -> Arrow(90f, color)
         Btn.LEFT -> Arrow(180f, color)
         Btn.BACK -> BackIcon(Modifier.size(17.dp), color)
+        Btn.PLAY -> Row {
+            Arrow(0f, color)
+            Canvas(modifier = Modifier.padding(start = 5.dp).size(10.dp, 14.dp)) {
+                for (x in listOf(0.2f, 0.8f))
+                    drawLine(color, Offset(size.width * x, size.height * 0.15f), Offset(size.width * x, size.height * 0.85f), 3.dp.toPx(), StrokeCap.Round)
+            }
+        }
         else -> if (btn.label.isNotEmpty())
             Text(btn.label, color = color, fontSize = fontSize.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
@@ -406,7 +413,7 @@ private fun Overview() {
     Column(modifier = Modifier.offset(44.dp, 22.dp).width(640.dp)) {
         Text(stringResource(R.string.help_overview), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 6.dp))
-        for (r in HELP_ROWS) Row(modifier = Modifier.height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (r in HELP_ROWS) Row(modifier = Modifier.height(31.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(modifier = Modifier.width(176.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (b in r.keys) KeyCap(b)

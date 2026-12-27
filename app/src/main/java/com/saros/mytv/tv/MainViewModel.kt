@@ -68,6 +68,8 @@ private val KEYS = setOf(
     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO
 )
 
+private val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
+
 private fun digitOf(code: Int): Int? = when (code) {
     in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
     in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
@@ -707,6 +709,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Tlačítka Play a Pauza. Živé vysílání se pauzou zastaví a pak se připojí znovu naživo. */
+    private fun onMedia(code: Int) {
+        val playIt = when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY -> true
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> false
+            else -> paused || failed
+        }
+        when {
+            failed -> if (playIt) connect()
+            playIt != paused -> {}
+            archive != null -> togglePause()
+            paused -> connect()
+            else -> {
+                paused = true
+                stopTimers()
+                buffering = false
+                player.stop()
+                showInfo()
+            }
+        }
+    }
+
     private fun togglePause() {
         paused = !paused
         player.playWhenReady = !paused
@@ -1087,6 +1111,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (setupOpen || channels.isEmpty()) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         val first = e.repeatCount == 0
+        if (e.keyCode in MEDIA_KEYS) {
+            if (down && first && helpPage < 0) onMedia(e.keyCode)
+            return true
+        }
         if (helpPage >= 0) return onHelpKey(e.keyCode, down && first)
         if (e.keyCode in OK_KEYS) {
             if (down && first) {

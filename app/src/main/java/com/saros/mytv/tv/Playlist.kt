@@ -161,7 +161,10 @@ fun download(address: String, target: File, known: Version? = null): Version? {
                 url = URL(url, location)
                 return@repeat
             }
-            if (code != 200) throw IOException("HTTP $code")
+            if (code != 200) {
+                val said = try { c.errorStream?.use { String(it.readBytes()) } } catch (e: IOException) { null }
+                throw IOException(listOfNotNull("HTTP $code", said?.let { plainText(it) }).joinToString(": "))
+            }
             c.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
             return Version(c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"))
         } finally {

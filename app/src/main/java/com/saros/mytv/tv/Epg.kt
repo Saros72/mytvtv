@@ -6,6 +6,7 @@ import org.xml.sax.helpers.DefaultHandler
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.io.StringReader
@@ -161,7 +162,7 @@ private const val FORMAT = 0x4D545635        // při změně formátu se stará 
 
 /**
  * Zpracuje XMLTV a uloží ho do [target]. Bez jediného pořadu zůstane v [target] původní EPG.
- * Když v novém souboru kanál chybí nebo končí dřív, s [keepOld] se doplní pořady z původního EPG.
+ * S [keepOld] se z původního EPG doplní včerejšek a kanály, které v novém chybí nebo končí dřív.
  */
 fun importEpg(
     xml: File, target: File, ids: Set<String>, titles: Set<String>, from: Long, to: Long, keepOld: Boolean = false
@@ -177,18 +178,23 @@ fun importEpg(
     return epg
 }
 
-/** Z původního EPG v [file] vezme jen kanály, které ještě mají co vysílat, a jen pořady po konci těch nových. */
+/** Z původního EPG v [file] vezme pořady před začátkem nových, a dokud má kanál co vysílat, i ty po jejich konci. */
 private fun fillFromOld(new: Epg, file: File, ids: Set<String>, titles: Set<String>, from: Long, descs: DataOutputStream): Epg {
     val old = readEpg(file)
+    if (old.programmes.isEmpty()) return new
     val now = System.currentTimeMillis() / 1000
     val wanted = ids + old.names.filterKeys { it in titles }.values
     val programmes = HashMap(new.programmes)
-    for ((id, list) in old.programmes) {
-        val known = new.programmes[id].orEmpty()
-        val since = known.lastOrNull()?.end ?: from
-        if (id !in wanted || since >= list.last().end || list.last().end <= now) continue
-        programmes[id] = known + list.filter { if (known.isEmpty()) it.end > from else it.start >= since }
-            .map { it.copy(desc = writeDesc(descs, it.title, readDesc(file, it))) }
+    RandomAccessFile(file, "r").use { f ->
+        fun copy(p: Programme) = p.copy(desc = writeDesc(descs, p.title, readDesc(f, p)))
+        for ((id, list) in old.programmes) {
+            if (id !in wanted) continue
+            val known = new.programmes[id].orEmpty()
+            val past = if (known.isEmpty()) emptyList() else list.filter { it.end > from && it.end <= known.first().start }
+            val rest = if (list.last().end <= now) emptyList()
+                else list.filter { if (known.isEmpty()) it.end > from else it.start >= known.last().end }
+            if (past.isNotEmpty() || rest.isNotEmpty()) programmes[id] = past.map(::copy) + known + rest.map(::copy)
+        }
     }
     return Epg(programmes, old.names.filterValues { it in programmes } + new.names)
 }
@@ -240,12 +246,29 @@ fun readEpg(file: File): Epg = try {
 /** Popis jednoho pořadu z uloženého EPG, "" = nemá. */
 fun readDesc(file: File, p: Programme): String {
     if (p.desc == 0) return ""
+    return try { RandomAccessFile(file, "r").use { readDesc(it, p) } } catch (e: IOException) { "" }
+}
+
+private fun readDesc(f: RandomAccessFile, p: Programme): String {
+    if (p.desc == 0) return ""
     return try {
-        RandomAccessFile(file, "r").use { f ->
-            f.seek(p.desc.toLong())
-            if (f.readInt() == p.title.hashCode()) f.readUTF() else ""
-        }
-    } catch (e: Exception) {
+        f.seek(p.desc.toLong())
+        if (f.readInt() == p.title.hashCode()) f.readUTF() else ""
+    } catch (e: IOException) {
         ""
     }
 }
+
+/** Text, který server poslal místo EPG, třeba hlášku o denním limitu. null = je to XMLTV. */
+fun notXml(file: File): String? = try {
+    val start = openPlain(file).reader().use { r -> buildString { while (length < 4000) append(r.read().takeIf { it >= 0 }?.toChar() ?: break) } }
+    if ("<tv" in start || "<?xml" in start) null else plainText(start)
+} catch (e: IOException) {
+    null
+}
+
+private val HTML = Regex("<(head|script|style)[\\s\\S]*?</\\1>|<[^>]*>")
+
+/** Text stránky bez značek, zkrácený na jednu nebo dvě řádky. */
+fun plainText(s: String): String? =
+    s.replace(HTML, " ").replace(Regex("\\s+"), " ").trim().take(160).ifEmpty { null }

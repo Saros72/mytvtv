@@ -49,7 +49,8 @@ private const val NUMBER_DIGITS = 5
 const val LIST_ROWS = 5             // počet viditelných řádků v seznamu kanálů i programu
 val EPG_DAYS = -1..2                // včera až pozítří
 private const val HOUR_MS = 3600_000L
-private const val EPG_MS = 6 * HOUR_MS         // jak často stahovat EPG, když server neumí říct, že se nezměnilo
+private const val EPG_MS = 6 * HOUR_MS         // jak často se ptát na EPG, servery mívají denní limit stažení
+private const val EPG_MAX = 60_000_000L        // větší stažené EPG se nenechává
 
 // posun v záznamu
 private const val SEEK_STEP_MS = 10_000L        // jeden stisk
@@ -98,6 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val draftFile = File(app.filesDir, "playlist.new")          // načtený ve formuláři, ještě neuložený
     @Volatile private var draft: Pair<String, Playlist>? = null
     private val epgFile = File(app.filesDir, "epg.bin")
+    private val epgRaw = File(app.cacheDir, "epg.xml")                  // naposled stažené, pro změnu playlistu nebo kategorií
 
     // playlist a EPG
     var channels by mutableStateOf<List<Channel>>(emptyList())
@@ -485,8 +487,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Stáhne EPG hned po zadání nebo když se v playlistu změnily kanály, jinak jednou denně.
-     * [check] se jen zeptá serveru, jestli je soubor novější. Po chybě to zkusí znovu za hodinu.
+     * Obnoví EPG po zadání, po změně kanálů v playlistu a každých 6 hodin. Dokud je stažený soubor čerstvý,
+     * použije se znovu bez stahování. Po chybě to zkusí za hodinu nebo při dalším spuštění ([check]).
      */
     private fun updateEpg(force: Boolean, check: Boolean = false) {
         if (epgAddress().isEmpty()) {
@@ -516,13 +518,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         list.flatMap { listOfNotNull(it.epgName, it.title) }.map { simpleName(it) }.toSet()
                 }
             } while (list !== channels)
-            updateEpg(names.first, names.second, force, check)
+            updateEpg(names.first, names.second, force)
         }
     }
 
     private fun epgAddress(): String = epgUrl.ifEmpty { playlistEpg ?: "" }
 
-    private fun updateEpg(ids: Set<String>, titles: Set<String>, force: Boolean, check: Boolean) {
+    private fun updateEpg(ids: Set<String>, titles: Set<String>, force: Boolean) {
         val url = epgAddress()
         if (url.isEmpty()) return
         val time = System.currentTimeMillis()
@@ -530,17 +532,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val changed = force || epg.programmes.isEmpty() || prefs.getString("epgContent", null) != content
         val known = Version(prefs.getString("epgEtag", null), prefs.getString("epgModified", null))
             .takeIf { !changed && (it.etag != null || it.modified != null) }
-        // kdo už jednou odpověděl, že se EPG nezměnilo, toho se jde ptát častěji, celé se nestahuje
-        val cheap = known != null && prefs.getBoolean("epgAsk", false)
-        val fresh = time - epgFile.lastModified() in 0 until if (cheap) HOUR_MS else EPG_MS
-        if (!changed && fresh && !(check && known != null)) return
+        if (!changed && time - epgFile.lastModified() in 0 until EPG_MS) return
+        // po novém uložení nastavení stačí hodina, aby šlo EPG obnovit i ručně
+        val reuse = changed && time - epgRaw.lastModified() in 0 until (if (force) HOUR_MS else EPG_MS)
 
         epgJob?.cancel()
         epgTried = time
         if (changed) epgStatus = text(R.string.epg_downloading)
         epgJob = viewModelScope.launch {
             try {
-                val new = withContext(Dispatchers.IO) { epgLock.withLock { fetchEpg(url, known, ids, titles, content) } }
+                val new = withContext(Dispatchers.IO) { epgLock.withLock { fetchEpg(url, known, changed, reuse, ids, titles, content) } }
                 if (new != null) {
                     epg = new
                     updateGuide()
@@ -552,23 +553,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** null = na serveru je pořád stejný soubor. */
-    private fun fetchEpg(url: String, known: Version?, ids: Set<String>, titles: Set<String>, content: String): Epg? {
-        val tmp = File(epgFile.path + ".download")
+    /**
+     * null = na serveru je pořád stejný soubor. S [reuse] se nestahuje, pokud je tu soubor ze stejné adresy;
+     * při [changed] poslouží i starší, když se stažení nepovede.
+     */
+    private fun fetchEpg(
+        url: String, known: Version?, changed: Boolean, reuse: Boolean, ids: Set<String>, titles: Set<String>, content: String
+    ): Epg? {
+        fun import(file: File): Epg {
+            val data = importEpg(file, epgFile, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1),
+                keepOld = prefs.getString("epgContent", null).orEmpty().startsWith("$url "))
+            if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
+            prefs.edit().putString("epgContent", content).apply()
+            return data
+        }
+        val own = changed && epgRaw.exists() && prefs.getString("epgRaw", null) == url
+        fun importOwn(): Epg {
+            val age = epgRaw.lastModified()
+            return import(epgRaw).also { epgFile.setLastModified(age) }     // další stažení se tím neodkládá
+        }
+        if (reuse && own) return importOwn()
+        val tmp = File(epgRaw.path + ".download")
         try {
             val version = download(url, tmp, known)
             if (version == null) {
-                prefs.edit().putBoolean("epgAsk", true).apply()
                 epgFile.setLastModified(System.currentTimeMillis())
+                epgRaw.setLastModified(System.currentTimeMillis())
                 return null
             }
-            val data = importEpg(tmp, epgFile, ids, titles, dayStart(EPG_DAYS.first), dayStart(EPG_DAYS.last + 1),
-                keepOld = prefs.getString("epgContent", null).orEmpty().startsWith("$url "))
-            if (data.programmes.isEmpty()) throw IOException(text(R.string.error_epg_empty))
-            if (known == null) prefs.edit().putBoolean("epgAsk", false).apply()     // jiný zdroj nebo nové zadání
-            prefs.edit().putString("epgContent", content)
+            val data = try { import(tmp) } catch (e: Exception) { throw notXml(tmp)?.let { IOException(it) } ?: e }
+            prefs.edit().putString("epgRaw", url)
                 .putString("epgEtag", version.etag).putString("epgModified", version.modified).apply()
+            if (tmp.length() > EPG_MAX || !tmp.renameTo(epgRaw)) epgRaw.delete()
             return data
+        } catch (e: Exception) {
+            if (own) return importOwn()
+            throw e
         } finally {
             tmp.delete()
         }

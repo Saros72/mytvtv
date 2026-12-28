@@ -4,10 +4,10 @@ package com.saros.mytv.tv
 enum class TvShow { HOME, INSTALLING, INSTALLED, SETUP, CHANNELS }
 
 /** Co je na nakresleném telefonu. */
-enum class PhoneScreen { STORE, OFF, CAMERA, FORM, DONE }
+enum class PhoneScreen { STORE, OFF, CAMERA, FORM, CATEGORIES, DONE }
 
 /** Na co se v nakresleném telefonu klepne. */
-enum class Tap { TV, INSTALL, LINK, SAVE }
+enum class Tap { TV, INSTALL, LINK, LOAD, SAVE }
 
 const val SAMPLE_ADDRESS = "192.168.1.20:8585"
 const val SAMPLE_CODE = "4821"
@@ -52,6 +52,7 @@ val PHONE_STEPS = listOf(
         PhoneFrame(R.string.phone_setup_link, TvShow.SETUP, FORM, Tap.LINK),
         PhoneFrame(R.string.phone_setup_playlist, TvShow.SETUP, FORM.copy(playlist = PLAYLIST, typing = true)),
         PhoneFrame(R.string.phone_setup_epg, TvShow.SETUP, FORM.copy(playlist = PLAYLIST, epg = EPG, typing = true)),
+        PhoneFrame(R.string.phone_setup_load, TvShow.SETUP, PhoneScene(PhoneScreen.CATEGORIES), Tap.LOAD),
         PhoneFrame(R.string.phone_setup_save, TvShow.CHANNELS, PhoneScene(PhoneScreen.DONE), Tap.SAVE)
     ))
 )

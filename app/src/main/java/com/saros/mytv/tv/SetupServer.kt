@@ -21,8 +21,12 @@ fun localIp(): String? = try {
     null
 }
 
+/** Kategorie z playlistu, [on] = zobrazuje se na TV. */
+class Category(val name: String, val channels: Int, val on: Boolean)
+
 /**
  * Formulář pro telefon v místní síti. Běží jen při otevřeném nastavení.
+ * Nejdřív načte playlist, potom nabídne jeho kategorie a teprve pak se uloží.
  * Bez kódu z TV nejde nic uložit a stránka neukáže ani uložené adresy.
  */
 class SetupServer(
@@ -30,11 +34,13 @@ class SetupServer(
     private val code: () -> String,
     private val newCode: () -> Unit,
     private val saved: () -> Pair<String, String>,
-    private val submit: (playlist: String, epg: String) -> String?      // vrací chybu, null = v pořádku
+    private val prepare: (playlist: String) -> List<Category>,                      // chyba = výjimka s textem
+    private val submit: (playlist: String, epg: String, hide: Set<String>) -> String?   // vrací chybu, null = v pořádku
 ) {
     private val socket = try { ServerSocket(8585) } catch (e: Exception) { ServerSocket(0) }
     val port: Int get() = socket.localPort
     private val wrong = AtomicInteger()
+    @Volatile private var loaded: Pair<String, List<Category>>? = null      // adresa a její kategorie
 
     init {
         thread(isDaemon = true) {
@@ -66,17 +72,19 @@ class SetupServer(
                 val body = ByteArray(length)
                 var n = 0
                 while (n < length) { val r = input.read(body, n, length - n); if (r < 0) return; n += r }
-                respond(client, "200 OK", save(parse(String(body, Charsets.ISO_8859_1))))
+                val fields = parse(String(body, Charsets.ISO_8859_1))
+                respond(client, "200 OK", save(fields.toMap(), fields.filter { it.first == "g" }.mapNotNull { it.second.toIntOrNull() }.toSet()))
             }
             else -> {
-                val k = parse(request[1].substringAfter('?', ""))["k"].orEmpty()
+                val k = parse(request[1].substringAfter('?', "")).toMap()["k"].orEmpty()
                 val (p, e) = if (k == code()) saved() else "" to ""
                 respond(client, "200 OK", form(p, e, if (k == code()) k else "", null))
             }
         }
     }
 
-    private fun save(f: Map<String, String>): String {
+    /** [checked] = pořadí zaškrtnutých kategorií. */
+    private fun save(f: Map<String, String>, checked: Set<Int>): String {
         val p = f["playlist"].orEmpty().trim()
         val e = f["epg"].orEmpty().trim()
         if (f["k"].orEmpty().trim() != code()) {
@@ -84,33 +92,63 @@ class SetupServer(
             return form(p, e, "", text(R.string.form_bad_code))
         }
         if (p.isEmpty()) return form(p, e, code(), text(R.string.form_no_playlist))
-        val error = submit(p, e)
+        var groups = loaded?.takeIf { it.first == p && f["n"] == it.second.size.toString() }?.second
+        if (groups == null) {
+            groups = try { prepare(p) } catch (x: Exception) { return form(p, e, code(), x.message) }
+            loaded = p to groups
+            if (groups.size > 1) return form(p, e, code(), null, groups)      // jedna kategorie: není co vybírat
+        } else {
+            groups = groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }
+            if (groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), groups)
+        }
+        val error = submit(p, e, if (groups.size > 1) groups.filter { !it.on }.map { it.name }.toSet() else emptySet())
         return if (error != null) form(p, e, code(), error)
         else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
             if (e.isEmpty()) "" else "<p>${text(R.string.form_done_epg)}</p>")
     }
 
-    private fun form(playlist: String, epg: String, k: String, error: String?) = page(
+    private fun form(playlist: String, epg: String, k: String, error: String?, groups: List<Category>? = null) = page(
         """
         <h1>${text(R.string.form_title)}</h1>
         ${if (error != null) "<p class=e>${esc(error)}</p>" else ""}
         <form method=post action="/" onsubmit="b.disabled=true;b.textContent='${text(R.string.form_saving)}'">
         <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(playlist)}"></label>
         <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(epg)}"></label>
+        ${if (groups != null) categories(k, groups) else """
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
-        <button id=b>${text(R.string.save)}</button>
+        <button id=b>${text(R.string.form_load)}</button>"""}
         </form>
         """.trimIndent()
     )
+
+    private fun categories(k: String, groups: List<Category>) = """
+        <input type=hidden name=k value="${esc(k)}"><input type=hidden name=n value=${groups.size}>
+        <div class=h><b>${text(R.string.form_categories)}</b><a id=a></a></div>
+        <div class=l>""" + groups.withIndex().joinToString("") { (i, g) ->
+            "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" +
+                "<input type=checkbox name=g value=$i${if (g.on) " checked" else ""}></label>"
+        } + """</div>
+        <div class=s><button id=b>${text(R.string.save)}</button></div>
+        <script>
+        const c=[...document.querySelectorAll('.g input')],a=document.getElementById('a'),all=()=>c.every(x=>x.checked);
+        const t=()=>a.textContent=all()?'${text(R.string.form_all_off)}':'${text(R.string.form_all_on)}';
+        a.onclick=()=>{const v=!all();c.forEach(x=>x.checked=v);t()};c.forEach(x=>x.onchange=t);t()
+        </script>"""
 
     private fun page(content: String) = """
         <!doctype html><html><meta charset=utf-8>
         <meta name=viewport content="width=device-width,initial-scale=1"><title>${text(R.string.form_title)}</title>
         <style>
-        body{margin:0;padding:24px;background:#141922;color:#fff;font:16px system-ui,sans-serif}
+        :root{color-scheme:dark}body{margin:0;padding:24px;background:#141922;color:#fff;font:16px system-ui,sans-serif}
         h1{color:#02d9c5;font-size:24px;margin:0 0 20px}label{display:block;margin:0 0 18px;color:#b9c0ca}
         input{box-sizing:border-box;width:100%;margin-top:6px;padding:14px;border:1px solid #2a3a52;border-radius:10px;background:#1e2530;color:#fff;font-size:16px}
         button{width:100%;padding:15px;border:0;border-radius:10px;background:#02d9c5;color:#000;font-size:17px;font-weight:700}
+        .h{display:flex;justify-content:space-between;align-items:center;margin:28px 0 10px}.h b{font-size:18px}
+        .h a{color:#02d9c5;padding:8px 0;cursor:pointer}.l{border:1px solid #2a3a52;border-radius:10px;background:#1e2530}
+        .g{display:flex;justify-content:space-between;align-items:center;margin:0;padding:13px 14px;color:#fff}
+        .g+.g{border-top:1px solid #2a3a52}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}
+        .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:#02d9c5}
+        .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:#141922}
         button:disabled{opacity:.6}.e{padding:12px;border-radius:10px;background:#4a1f25;color:#fff}
         </style>
     """.trimIndent() + "\n" + content
@@ -134,8 +172,8 @@ class SetupServer(
         }
     }
 
-    private fun parse(s: String): Map<String, String> =
-        s.split('&').filter { '=' in it }.associate {
+    private fun parse(s: String): List<Pair<String, String>> =
+        s.split('&').filter { '=' in it }.map {
             URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
 

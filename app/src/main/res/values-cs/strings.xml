@@ -43,6 +43,11 @@
     <string name="form_bad_code">Nesprávný kód, opište ho z obrazovky TV.</string>
     <string name="form_no_playlist">Zadejte adresu playlistu.</string>
     <string name="form_saving">Načítám…</string>
+    <string name="form_load">Načíst</string>
+    <string name="form_categories">Kategorie</string>
+    <string name="form_all_on">Zapnout všechny</string>
+    <string name="form_all_off">Vypnout všechny</string>
+    <string name="form_none">Nechte zapnutou aspoň jednu kategorii.</string>
     <string name="form_done">Hotovo</string>
     <string name="form_done_text">Kanály se spustily na TV. Stránku můžete zavřít.</string>
     <string name="form_done_epg">EPG se stahuje na pozadí.</string>
@@ -150,5 +155,6 @@
     <string name="phone_setup_link">Otevřete nalezenou adresu</string>
     <string name="phone_setup_playlist">Vyplňte adresu svého playlistu</string>
     <string name="phone_setup_epg">EPG je program pořadů, vyplnit ho nemusíte</string>
+    <string name="phone_setup_load">Klepněte na Načíst a vyberte kategorie</string>
     <string name="phone_setup_save">Uložte a na televizi se spustí kanály</string>
 </resources>

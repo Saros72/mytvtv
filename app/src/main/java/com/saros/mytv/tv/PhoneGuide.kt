@@ -304,6 +304,7 @@ private fun DrawnPhone(s: PhoneScene, tap: Tap?) {
             PhoneScreen.STORE -> Store(s, tap)
             PhoneScreen.CAMERA -> Camera(tap)
             PhoneScreen.FORM -> Form(s, tap)
+            PhoneScreen.CATEGORIES -> Categories(tap)
             PhoneScreen.DONE -> Column(modifier = Modifier.align(Alignment.Center)) {
                 Text(stringResource(R.string.form_done), color = Teal, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.form_done_text), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 22.sp,
@@ -378,6 +379,18 @@ private fun Form(s: PhoneScene, tap: Tap?) {
         Field(R.string.playlist_label, s.playlist, s.typing && s.epg.isEmpty())
         Field(R.string.epg_label, s.epg, s.typing && s.epg.isNotEmpty())
         Field(R.string.form_code, SAMPLE_CODE, false)
+        PhoneButton(stringResource(R.string.form_load), tap == Tap.LOAD, Modifier.padding(top = 20.dp))
+    }
+}
+
+@Composable
+private fun Categories(tap: Tap?) {
+    Column {
+        Text(stringResource(R.string.form_title), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.form_categories), color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        Device(R.string.help_group_general, checked = true, tapped = false)
+        Device(R.string.help_group_movies, checked = true, tapped = false)
+        Device(R.string.other_group, checked = false, tapped = false)
         PhoneButton(stringResource(R.string.save), tap == Tap.SAVE, Modifier.padding(top = 20.dp))
     }
 }

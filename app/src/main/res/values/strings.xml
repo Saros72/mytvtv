@@ -44,6 +44,11 @@
     <string name="form_bad_code">Wrong code, enter the one shown on the TV.</string>
     <string name="form_no_playlist">Enter the playlist address.</string>
     <string name="form_saving">Loading…</string>
+    <string name="form_load">Load</string>
+    <string name="form_categories">Categories</string>
+    <string name="form_all_on">Turn all on</string>
+    <string name="form_all_off">Turn all off</string>
+    <string name="form_none">Keep at least one category on.</string>
     <string name="form_done">Done</string>
     <string name="form_done_text">The channels are now playing on the TV. You can close this page.</string>
     <string name="form_done_epg">The EPG is downloading in the background.</string>
@@ -151,5 +156,6 @@
     <string name="phone_setup_link">Open the address it finds</string>
     <string name="phone_setup_playlist">Enter the address of your playlist</string>
     <string name="phone_setup_epg">EPG is the programme guide, you can leave it empty</string>
+    <string name="phone_setup_load">Tap Load and choose the categories you want</string>
     <string name="phone_setup_save">Save and the channels start on the TV</string>
 </resources>

@@ -93,6 +93,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("mytv", Context.MODE_PRIVATE)
     private val trackPrefs = app.getSharedPreferences("tracks", Context.MODE_PRIVATE)   // zvolený zvuk a titulky kanálů
     private val playlistFile = File(app.filesDir, "playlist.m3u")
+    private val draftFile = File(app.filesDir, "playlist.new")          // načtený ve formuláři, ještě neuložený
+    @Volatile private var draft: Pair<String, Playlist>? = null
     private val epgFile = File(app.filesDir, "epg.bin")
 
     // playlist a EPG
@@ -319,7 +321,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Spustí hned uložený playlist a na pozadí zkontroluje, jestli není na serveru nový. */
     private suspend fun startSaved() {
-        val saved = withContext(Dispatchers.IO) { readPlaylist(playlistFile) }
+        val saved = withContext(Dispatchers.IO) { shown(readPlaylist(playlistFile)) }
         if (saved.channels.isEmpty()) {
             epgLoaded = true
             load(playlistUrl, epgUrl)
@@ -336,8 +338,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refresh() {
         playlistChecked = System.currentTimeMillis()
         try {
-            val list = withContext(Dispatchers.IO) { fetchPlaylist(playlistUrl) }
-            if (!loading) {
+            val url = playlistUrl
+            val full = withContext(Dispatchers.IO) { fetchPlaylist(url) }
+            val list = withContext(Dispatchers.Default) { shown(full) }
+            if (!loading && url == playlistUrl) {
                 playlistEpg = list.epgUrl
                 if (list.channels != channels) replaceChannels(list.channels)
             }
@@ -370,17 +374,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateGuide()
     }
 
-    /** Načte a uloží nově zadaný playlist. Vrací text chyby, null = v pořádku. */
-    private suspend fun load(playlistInput: String, epgInput: String): String? {
+    /**
+     * Načte a uloží nově zadaný playlist. Vrací text chyby, null = v pořádku.
+     * [hide] = kategorie vypnuté ve formuláři; null = bez výběru, u stejného playlistu zůstane dosavadní.
+     */
+    private suspend fun load(playlistInput: String, epgInput: String, hide: Set<String>? = null): String? {
         if (loading) return text(R.string.error_busy)
         val url = withScheme(playlistInput)
         loading = true
         playlistError = null
         try {
-            val list = withContext(Dispatchers.IO) { fetchPlaylist(url) }
+            val ready = draft?.takeIf { hide != null && it.first == url }?.second
+            draft = null
+            val full = withContext(Dispatchers.IO) {
+                if (ready != null && draftFile.renameTo(playlistFile)) ready else fetchPlaylist(url)
+            }
             playlistChecked = System.currentTimeMillis()
-            prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).apply()
-            useChannels(list)
+            val off = hide ?: if (url == playlistUrl) hiddenGroups() else emptySet()
+            prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).putStringSet("hidden", off).apply()
+            useChannels(withContext(Dispatchers.Default) { shown(full) })
             if (!prefs.getBoolean("helpSeen", false)) openHelp()        // poprvé hned po zadání adres
             updateGuide()
             updateEpg(force = true)
@@ -412,6 +424,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
         tmp.renameTo(playlistFile)
         return list
+    }
+
+    /** Formulář v telefonu: načte zadaný playlist a vrátí jeho kategorie. Na TV se nic nezmění, dokud se neuloží. */
+    @Synchronized private fun prepare(address: String): List<Category> {
+        val url = withScheme(address)
+        draft = null
+        try {
+            download(url, draftFile)
+            val list = readPlaylist(draftFile)
+            if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
+            draft = url to list
+            val off = if (url == playlistUrl) hiddenGroups() else emptySet()
+            return list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
+        } catch (e: Exception) {
+            throw IOException(text(R.string.error_playlist, e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    private fun hiddenGroups(): Set<String> = prefs.getStringSet("hidden", null)?.toSet() ?: emptySet()
+
+    /** Bez kategorií vypnutých ve formuláři. Kdyby po změně playlistu nezbylo nic, ukáže všechno. */
+    private fun shown(playlist: Playlist): Playlist {
+        val off = hiddenGroups()
+        val list = if (off.isEmpty()) return playlist else playlist.channels.filter { it.group !in off }
+        return if (list.isEmpty()) playlist else Playlist(list, playlist.epgUrl)
     }
 
     private fun readPlaylist(file: File): Playlist =
@@ -820,13 +857,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 code = { setupCode },
                 newCode = ::newCode,
                 saved = { playlistUrl to epgUrl },
-                submit = { p, e -> runBlocking(Dispatchers.Main) { load(p, e) } }
+                prepare = ::prepare,
+                submit = { p, e, hide -> runBlocking(Dispatchers.Main) { load(p, e, hide) } }
             )
             server = s
             setupAddress = localIp()?.let { "http://$it:${s.port}" }
         } else {
             server?.stop()
             server = null
+            draft = null
+            draftFile.delete()
         }
     }
 

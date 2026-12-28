@@ -60,6 +60,10 @@
     <string name="subtitles_off">Off</string>
     <string name="track">Track %1$d</string>
     <string name="audio_description">audio description</string>
+    <string name="category_locked">Category locked</string>
+    <string name="pin_enter">Enter the PIN with the digits, or press OK</string>
+    <string name="pin_arrows">Up and down change the digit, OK confirms it</string>
+    <string name="pin_wrong">Wrong PIN, try again</string>
 
     <!-- nápověda k ovládání -->
     <string name="help_zap">Changing channels</string>

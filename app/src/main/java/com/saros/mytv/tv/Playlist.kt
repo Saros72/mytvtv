@@ -17,7 +17,8 @@ data class Channel(
     val number: Int? = null,                        // tvg-chno
     val headers: Map<String, String> = emptyMap(),  // User-Agent, Referer
     val catchupSource: String? = null,
-    val radio: Boolean = false                      // radio="true"
+    val radio: Boolean = false,                     // radio="true"
+    val pin: String? = null                         // parent-code
 )
 
 class Playlist(val channels: List<Channel>, val epgUrl: String?)
@@ -64,7 +65,9 @@ fun parseM3u(lines: Sequence<String>): Playlist {
                     number = attr("tvg-chno")?.toIntOrNull()?.takeIf { it > 0 },
                     headers = headers,
                     catchupSource = attr("catchup-source"),
-                    radio = attr("radio").equals("true", ignoreCase = true)
+                    radio = attr("radio").equals("true", ignoreCase = true),
+                    // jen číslice, jiný kód by ovladačem nešel zadat; samé nuly znamenají odemčeno
+                    pin = attr("parent-code")?.takeIf { c -> c.all { it in '0'..'9' } && c.any { it != '0' } }
                 )
                 attrs = emptyMap(); headers = HashMap(); title = ""; group = ""
             }
@@ -100,6 +103,11 @@ fun numbersOf(channels: List<Channel>): List<Int> {
         last = n ?: generateSequence(last + 1) { it + 1 }.first { used.add(it) }
         last
     }
+}
+
+/** Kód kanálu zamyká celou jeho kategorii: kategorie -> PIN. */
+fun locksOf(channels: List<Channel>): Map<String, String> = buildMap {
+    for (ch in channels) if (ch.pin != null) putIfAbsent(ch.group, ch.pin)
 }
 
 private val CATCHUP = Regex("""\$?\{(\w+)\}""")

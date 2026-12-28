@@ -183,6 +183,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var listTop by mutableIntStateOf(0)                         // první viditelný řádek
         private set
 
+    // zamčené kategorie (parent-code v playlistu)
+    private var locks by mutableStateOf<Map<String, String>>(emptyMap())    // kategorie -> PIN
+    private var unlocked by mutableStateOf<Set<String>>(emptySet())         // zadané PINy, platí do odchodu z aplikace
+    var pinOpen by mutableStateOf(false)                        // zadává se PIN
+        private set
+    var pinTyped by mutableStateOf("")
+        private set
+    var pinDigit by mutableIntStateOf(-1)                       // číslice vybíraná šipkami, -1 = žádná
+        private set
+    var pinWrong by mutableStateOf(false)
+        private set
+    private var pinTarget = -1                                  // kanál, který se po odemčení spustí
+
     // program hraného kanálu
     var epgOpen by mutableStateOf(false)
         private set
@@ -230,10 +243,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var song by mutableStateOf("")                              // interpret a skladba, pokud je rádio posílá
         private set
     val levels = AudioLevels()
+    val meter = VideoMeter()
     private val radios = HashSet<String>()                      // adresy, u kterých už se ukázalo, že jsou rádio
 
     private val sources = TunedMediaSourceFactory(app)
-    val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app, levels), sources)
+    val player: ExoPlayer = ExoPlayer.Builder(app, TunedRenderersFactory(app, levels, meter), sources)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -341,14 +355,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         clearNumber()
         channels = list
         numbers = numbersOf(list)
+        locks = locksOf(list)
         previous = list.indexOfFirst { it.uri == before?.uri }
         val same = list.indexOfFirst { it.uri == playing?.uri }
-        if (same >= 0) {
+        if (same >= 0 && !locked(same)) {
             current = same
             if (current !in indexesOf(activeGroup)) activeGroup = list[same].group
         } else {
             current = -1
-            play(list.indexOfFirst { it.title == playing?.title }.coerceAtLeast(0))
+            val renamed = list.indexOfFirst { it.title == playing?.title }
+            if (renamed >= 0 && !locked(renamed)) play(renamed) else playLast()
         }
         updateGuide()
     }
@@ -402,16 +418,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun useChannels(playlist: Playlist) {
         val list = playlist.channels
-        val last = prefs.getString("lastUri", null)
         playlistEpg = playlist.epgUrl
         channels = list
         numbers = numbersOf(list)
+        locks = locksOf(list)
+        unlocked = emptySet()
         previous = -1
         current = -1
-        activeGroup = prefs.getString("lastGroup", null) ?: ""
         closeSetup()
         listOpen = false
-        play(list.indexOfFirst { it.uri == last }.coerceAtLeast(0))
+        playLast()
     }
 
     // --- EPG ---
@@ -515,12 +531,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         current = index
         activeGroup = if (index in indexesOf(group)) group else ch.group
-        prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
+        if (ch.group !in locks)         // po návratu do aplikace se zamčený kanál nespustí
+            prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
         archive = null
         connect()
     }
 
-    /** Nové spuštění živého vysílání nebo záznamu. */
+    /** Naposledy hraný kanál, který není zamčený. Když jsou zamčené všechny, seznam s dotazem na PIN. */
+    private fun playLast() {
+        val last = prefs.getString("lastUri", null)
+        val index = channels.indexOfFirst { it.uri == last }.takeIf { it >= 0 && !locked(it) }
+            ?: channels.indices.firstOrNull { !locked(it) }
+        if (index != null) play(index, prefs.getString("lastGroup", null) ?: "")
+        else {
+            archive = null
+            current = -1
+            showGroup(groups().first())
+            listOpen = true
+        }
+    }
+
     /** Podle stop ve streamu. Zapamatuje se, aby se příště rádio ukázalo hned po přepnutí. */
     private fun showRadio(on: Boolean) {
         val uri = channels.getOrNull(current)?.uri ?: return
@@ -529,6 +559,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         levels.active = on
     }
 
+    /** Nové spuštění živého vysílání nebo záznamu. */
     private fun connect() {
         seekJob?.cancel()
         seekJob = null
@@ -613,9 +644,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onStart() {
         visible = true
         if (current >= 0) {
-            if (archive == null) play(current) else connect()       // záznam pokračuje, kde skončil
+            if (locked(current)) playLast()
+            else if (archive == null) play(current) else connect()       // záznam pokračuje, kde skončil
             if (System.currentTimeMillis() - playlistChecked > HOUR_MS) viewModelScope.launch { refresh() }
-        }
+        } else if (channels.isNotEmpty()) playLast()
         updateServer()
         clockJob = viewModelScope.launch {
             while (true) {
@@ -638,6 +670,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateArchiveTime()
         stopTimers()
         player.stop()
+        if (unlocked.isNotEmpty()) {        // po uspání a odchodu z aplikace se kategorie zase zamknou
+            closePanels()
+            unlocked = emptySet()
+        }
         updateServer()
     }
 
@@ -793,6 +829,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             helpPage >= 0 -> closeHelp()
             number.isNotEmpty() -> clearNumber()
             peek -> peek = false
+            listOpen && pinOpen && pinTarget < 0 -> closePin()
             listOpen -> listOpen = false
             epgOpen -> epgOpen = false
             toolsOpen -> toolsOpen = false
@@ -843,15 +880,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // --- seznam kanálů a oblíbené ---
 
     private fun indexesOf(group: String): List<Int> =
-        if (group == FAVORITES) channels.indices.filter { channels[it].uri in favorites }
+        if (group == FAVORITES) channels.indices.filter { channels[it].uri in favorites && !locked(it) }
         else channels.indices.filter { channels[it].group == group }
 
     private fun groups(): List<String> =
         (if (indexesOf(FAVORITES).isEmpty()) emptyList() else listOf(FAVORITES)) + channels.map { it.group }.distinct()
 
     private fun showGroup(group: String) {
+        closePin()
         listGroup = group
-        listItems = indexesOf(group)
+        listItems = if (listLocked) emptyList() else indexesOf(group)
         listPos = listItems.indexOf(current).coerceAtLeast(0)
         listTop = fitTop(listPos, listPos, listItems.size)      // hraný kanál nahoře, jako v telefonu
     }
@@ -877,7 +915,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val uri = channels[index].uri
         favorites = if (uri in favorites) favorites - uri else favorites + uri
         prefs.edit().putStringSet("favorites", favorites).apply()
-        val own = channels[current].group
+        val own = (channels.getOrNull(current) ?: channels[index]).group
         if (current !in indexesOf(activeGroup)) activeGroup = own
         if (listGroup == FAVORITES) {
             listItems = indexesOf(FAVORITES)
@@ -886,6 +924,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 listPos = listPos.coerceAtMost(listItems.lastIndex)
                 listTop = fitTop(listTop, listPos, listItems.size)
             }
+        }
+    }
+
+    // --- zamčené kategorie ---
+
+    private fun groupLocked(group: String): Boolean = locks[group].let { it != null && it !in unlocked }
+
+    fun locked(channel: Channel): Boolean = groupLocked(channel.group)
+
+    private fun locked(index: Int): Boolean = locked(channels[index])
+
+    /** Zobrazená kategorie je zamčená, místo kanálů je v seznamu zámek. */
+    val listLocked: Boolean get() = groupLocked(listGroup)
+
+    val pinLength: Int get() = locks[listGroup]?.length ?: 0
+
+    /** Spustí kanál, u zamčeného si nejdřív řekne o PIN. */
+    private fun open(index: Int) {
+        if (!locked(index)) {
+            play(index)
+            return
+        }
+        closePanels()
+        showGroup(channels[index].group)
+        pinTarget = index
+        pinOpen = true
+        pinDigit = 0
+        listOpen = true
+    }
+
+    private fun closePin() {
+        pinOpen = false
+        pinTyped = ""
+        pinDigit = -1
+        pinWrong = false
+        pinTarget = -1
+    }
+
+    /** Nahoru a dolů mění číslici. */
+    private fun movePin(dir: Int) {
+        if (!pinOpen) return
+        pinWrong = false
+        pinDigit = if (pinDigit < 0) 0 else (pinDigit - dir + 10) % 10
+    }
+
+    /** OK otevře zadávání, potom potvrzuje vybranou číslici. */
+    private fun okPin() {
+        if (pinOpen && pinDigit >= 0) typePin(pinDigit)
+        else {
+            pinOpen = true
+            pinWrong = false
+        }
+        if (pinOpen && !pinWrong) pinDigit = 0
+    }
+
+    private fun typePin(digit: Int) {
+        pinOpen = true
+        pinWrong = false
+        pinDigit = -1
+        pinTyped += digit
+        if (pinTyped.length < pinLength) return
+        val pin = pinTyped
+        pinTyped = ""
+        if (pin != locks[listGroup]) {
+            pinWrong = true
+            return
+        }
+        unlocked = unlocked + pin
+        val target = pinTarget
+        showGroup(listGroup)
+        if (target >= 0) {
+            listOpen = false
+            play(target, listGroup)
         }
     }
 
@@ -1072,9 +1183,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun typedChannel(): Channel? = number.toIntOrNull()?.let { channels.getOrNull(numbers.indexOf(it)) }
 
     private fun onDigit(d: Int) {
+        if (listOpen && listLocked) {
+            typePin(d)
+            return
+        }
         if (number.isEmpty() && d == 0) {       // 0 = předchozí hraný kanál
             closePanels()
-            if (previous >= 0) play(previous)
+            if (previous >= 0) open(previous)
             return
         }
         closePanelsExceptNumber()
@@ -1096,7 +1211,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun confirmNumber() {
         val index = numbers.indexOf(number.toInt())
         clearNumber()
-        if (index in channels.indices && (index != current || failed || archive != null)) play(index)
+        if (index in channels.indices && (index != current || failed || archive != null)) open(index)
     }
 
     private fun clearNumber() {
@@ -1111,8 +1226,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (setupOpen || channels.isEmpty()) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         val first = e.repeatCount == 0
+        if (current < 0 && !listOpen && helpPage < 0) {     // všechny kanály jsou zamčené, bez PINu není co ovládat
+            if (down && first && (e.keyCode in OK_KEYS || e.keyCode in KEYS)) playLast()
+            return e.keyCode in OK_KEYS || e.keyCode in KEYS
+        }
         if (e.keyCode in MEDIA_KEYS) {
-            if (down && first && helpPage < 0) onMedia(e.keyCode)
+            if (down && first && helpPage < 0 && current >= 0) onMedia(e.keyCode)
             return true
         }
         if (helpPage >= 0) return onHelpKey(e.keyCode, down && first)
@@ -1161,6 +1280,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun onVertical(dir: Int, first: Boolean) {
         when {
             peek -> scrollDetail(dir, first)
+            listOpen && listLocked -> movePin(dir)
             listOpen -> moveList(dir, first)
             epgOpen -> moveEpg(dir)
             tracksOpen -> moveTrack(dir)
@@ -1189,6 +1309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when {
             number.isNotEmpty() -> confirmNumber()
             peek -> {}
+            listOpen && listLocked -> okPin()
             listOpen -> {
                 listOpen = false
                 listItems.getOrNull(listPos)?.let {

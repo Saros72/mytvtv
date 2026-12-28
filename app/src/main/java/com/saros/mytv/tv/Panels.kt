@@ -342,8 +342,8 @@ private fun channelsName(count: Int): String? = when (count) {
 }
 
 @Composable
-fun StreamInfoPanel(player: Player, size: IntArray, modifier: Modifier) {
-    val rows = streamRows(player, stringResource(R.string.stream_direct))
+fun StreamInfoPanel(player: Player, meter: VideoMeter, size: IntArray, modifier: Modifier) {
+    val rows = streamRows(player, meter.read(), stringResource(R.string.stream_direct))
     size[0] = maxOf(size[0], rows.size)
     Column(modifier = modifier.width(440.dp).panel().padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(stringResource(R.string.stream_info), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
@@ -359,7 +359,8 @@ fun StreamInfoPanel(player: Player, size: IntArray, modifier: Modifier) {
     }
 }
 
-private fun streamRows(player: Player, direct: String): List<Pair<Int, String>> {
+/** [measured] = změřený datový tok a snímky, null = ještě se měří. Datový tok uvedený ve streamu bývá i se zvukem nebo chybí. */
+private fun streamRows(player: Player, measured: Pair<Int, Int>?, direct: String): List<Pair<Int, String>> {
     var video: Format? = null
     var audio: Format? = null
     for (g in player.currentTracks.groups) for (i in 0 until g.length) {
@@ -378,15 +379,16 @@ private fun streamRows(player: Player, direct: String): List<Pair<Int, String>> 
         val w = if (f.width > 0) f.width else player.videoSize.width
         val h = if (f.height > 0) f.height else player.videoSize.height
         if (w > 0 && h > 0) rows += R.string.resolution to "$w × $h"
-        if (f.frameRate > 0) rows += R.string.frame_rate to "${f.frameRate.roundToInt()} fps"
+        val fps = measured?.second ?: f.frameRate.roundToInt()
+        rows += R.string.frame_rate to if (fps > 0) "$fps fps" else "…"
         codecName(f.sampleMimeType)?.let { rows += R.string.video_codec to it }
-        bitrate(f)?.let { rows += R.string.video_bitrate to it }
+        rows += R.string.video_bitrate to (measured?.let { bitrate(it.first) } ?: "…")
     }
     audio?.let { f ->
         codecName(f.sampleMimeType)?.let { rows += R.string.audio_codec to it }
         channelsName(f.channelCount)?.let { rows += R.string.audio_channels to it }
         if (f.sampleRate > 0) rows += R.string.sample_rate to "${f.sampleRate / 1000.0} kHz"
-        bitrate(f)?.let { rows += R.string.audio_bitrate to it }
+        bitrate(if (f.averageBitrate > 0) f.averageBitrate else f.peakBitrate)?.let { rows += R.string.audio_bitrate to it }
     }
     return rows
 }
@@ -406,13 +408,10 @@ private fun codecName(mime: String?): String? = when (mime) {
     else -> mime.substringAfter('/')
 }
 
-private fun bitrate(f: Format): String? {
-    val b = if (f.averageBitrate > 0) f.averageBitrate else f.peakBitrate
-    return when {
-        b <= 0 -> null
-        b >= 1_000_000 -> String.format(Locale.US, "%.1f Mb/s", b / 1_000_000.0)
-        else -> "${b / 1000} kb/s"
-    }
+private fun bitrate(b: Int): String? = when {
+    b <= 0 -> null
+    b >= 1_000_000 -> String.format(Locale.US, "%.1f Mb/s", b / 1_000_000.0)
+    else -> "${b / 1000} kb/s"
 }
 
 @Composable
@@ -468,6 +467,23 @@ fun BackIcon(modifier: Modifier, color: Color = Color.White) {
         p.cubicTo(w * 0.98f, w * 0.36f, w * 0.98f, w * 0.88f, w * 0.62f, w * 0.88f)
         p.lineTo(w * 0.36f, w * 0.88f)
         drawPath(p, color, style = Stroke(w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** Zámek u zamčené kategorie. */
+@Composable
+fun LockIcon(modifier: Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val c = Color.White.copy(alpha = 0.75f)
+        val p = Path()
+        p.moveTo(w * 0.32f, w * 0.44f)
+        p.lineTo(w * 0.32f, w * 0.3f)
+        p.cubicTo(w * 0.32f, w * 0.06f, w * 0.68f, w * 0.06f, w * 0.68f, w * 0.3f)
+        p.lineTo(w * 0.68f, w * 0.44f)
+        drawPath(p, c, style = Stroke(w * 0.07f))
+        drawRoundRect(c, Offset(w * 0.2f, w * 0.44f), Size(w * 0.6f, w * 0.44f), CornerRadius(w * 0.08f), style = Stroke(w * 0.07f))
+        drawLine(c, Offset(w / 2, w * 0.61f), Offset(w / 2, w * 0.71f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
     }
 }
 

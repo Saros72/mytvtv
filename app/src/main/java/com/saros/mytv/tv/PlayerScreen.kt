@@ -15,9 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +92,7 @@ fun PlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         if (vm.radio && channel != null && !vm.failed) RadioScreen(channel.title, vm.song, vm.levels)
 
         if (!vm.setupOpen) when {
-            channel == null -> if (loaderDue) Loader(stringResource(R.string.loading_channels))
+            channel == null -> if (loaderDue && vm.channels.isEmpty()) Loader(stringResource(R.string.loading_channels))
             vm.failed -> ErrorPanel(channel.title)
             vm.buffering && loaderDue -> Loader(channel.title)
         }
@@ -135,16 +137,27 @@ private fun Overlays(vm: MainViewModel, channel: Channel) {
         if (vm.toolsOpen) ToolsPanel(vm.tool, vm.clockOn, Modifier.align(Alignment.TopCenter))
         if (vm.number.isNotEmpty()) NumberPanel(
             vm.number,
-            vm.typedChannel()?.title,
+            vm.typedChannel()?.let { if (vm.locked(it)) stringResource(R.string.category_locked) else it.title },
             Modifier.align(Alignment.Center)
         )
         if (vm.tracksOpen) TracksPanel(vm, Modifier.align(Alignment.Center))
         if (vm.paused && !vm.tracksOpen && !vm.buffering && !vm.failed && !vm.listOpen && !vm.epgOpen && !vm.peek && vm.info != Info.DETAIL)
             PauseIcon(Modifier.align(Alignment.Center))
-        // klíč: po přepnutí a každých 10 s se údaje načtou znovu
         if (vm.streamInfoOpen) {
+            DisposableEffect(Unit) {
+                vm.meter.start()
+                onDispose { vm.meter.stop() }
+            }
+            var tick by remember { mutableIntStateOf(0) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(1000)
+                    tick++
+                }
+            }
             val size = remember { intArrayOf(6) }       // počet řádků; při přepínání se panel nezmenšuje
-            key(vm.now, vm.buffering) { StreamInfoPanel(vm.player, size, Modifier.align(Alignment.Center)) }
+            // klíč: po přepnutí a každou sekundu se údaje načtou znovu
+            key(tick, vm.buffering) { StreamInfoPanel(vm.player, vm.meter, size, Modifier.align(Alignment.Center)) }
         }
         if (vm.info != Info.NONE && !vm.listOpen && !vm.epgOpen && !vm.failed) {
             val (programme, next) = vm.shownProgrammes(channel)

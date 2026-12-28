@@ -59,6 +59,10 @@
     <string name="subtitles_off">Vypnuto</string>
     <string name="track">Stopa %1$d</string>
     <string name="audio_description">popis pro nevidomé</string>
+    <string name="category_locked">Kategorie je zamčená</string>
+    <string name="pin_enter">Zadejte PIN čísly, nebo stiskněte OK</string>
+    <string name="pin_arrows">Nahoru a dolů mění číslici, OK ji potvrdí</string>
+    <string name="pin_wrong">Nesprávný PIN, zkuste to znovu</string>
 
     <!-- nápověda k ovládání -->
     <string name="help_zap">Přepínání kanálů</string>

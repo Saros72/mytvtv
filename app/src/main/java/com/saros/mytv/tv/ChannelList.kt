@@ -1,7 +1,9 @@
 package com.saros.mytv.tv
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,7 +37,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun ChannelList(vm: MainViewModel) {
     ListPanel(groupTitle(vm.listGroup)) {
-        Rows(vm, rowHeight = if (vm.guide.isEmpty()) 52.dp else ROW_HEIGHT)      // bez EPG stačí název
+        val rowHeight = if (vm.guide.isEmpty()) 52.dp else ROW_HEIGHT      // bez EPG stačí název
+        if (vm.listLocked) Lock(vm, Modifier.fillMaxWidth().height(rowHeight * LIST_ROWS + 12.dp)) else Rows(vm, rowHeight)
     }
 }
 
@@ -82,6 +87,65 @@ fun ListPanel(
 private fun Arrow(glyph: String, visible: Boolean) {
     Text(glyph, color = if (visible) Color.White else Color.Transparent, fontSize = 28.sp, fontWeight = FontWeight.Light,
         modifier = Modifier.offset(y = (-1.5).dp))      // znak sedí v řádku níž, než je jeho střed
+}
+
+/** Zamčená kategorie: místo kanálů zámek, po OK nebo první číslici políčka na PIN. */
+@Composable
+private fun Lock(vm: MainViewModel, modifier: Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        LockIcon(Modifier.size(38.dp))
+        if (vm.pinOpen) Row(
+            modifier = Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            for (i in 0 until vm.pinLength) PinCell(
+                typed = i < vm.pinTyped.length,
+                active = i == vm.pinTyped.length && !vm.pinWrong,
+                digit = vm.pinDigit
+            )
+        }
+        else Text(stringResource(R.string.category_locked), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 12.dp))
+        Text(
+            stringResource(if (vm.pinWrong) R.string.pin_wrong else if (vm.pinOpen) R.string.pin_arrows else R.string.pin_enter),
+            color = Color.White.copy(alpha = if (vm.pinWrong) 1f else 0.65f),
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+/** Zadaná číslice je skrytá, u právě zadávané jsou šipky. */
+@Composable
+private fun PinCell(typed: Boolean, active: Boolean, digit: Int) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        PinArrow(up = true, active)
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 50.dp)
+                .background(if (active) CardSelected else CardBg, shape)
+                .border(2.dp, if (active) Teal else CardActive, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (typed) Box(modifier = Modifier.size(10.dp).background(Color.White, CircleShape))
+            else if (active && digit >= 0) Text("$digit", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+        PinArrow(up = false, active)
+    }
+}
+
+@Composable
+private fun PinArrow(up: Boolean, visible: Boolean) {
+    Canvas(modifier = Modifier.padding(vertical = 5.dp).size(width = 10.dp, height = 8.dp)) {
+        if (!visible) return@Canvas
+        val p = Path()
+        p.moveTo(size.width / 2, if (up) 0f else size.height)
+        p.lineTo(size.width, if (up) size.height else 0f)
+        p.lineTo(0f, if (up) size.height else 0f)
+        p.close()
+        drawPath(p, Teal)
+    }
 }
 
 /** Jen viditelné řádky, bez animací: každý stisk se projeví hned. */

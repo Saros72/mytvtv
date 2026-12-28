@@ -131,7 +131,7 @@ private fun Intro() {
 
 @Composable
 private fun Logo(modifier: Modifier) {
-    Image(painterResource(R.drawable.logo), contentDescription = null, modifier = modifier)
+    Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = modifier)
 }
 
 // --- stránky s ukázkou ---

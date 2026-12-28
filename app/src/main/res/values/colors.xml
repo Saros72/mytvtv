@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- pozadí ikony a banneru -->
+    <color name="tile">#1E2530</color>
+</resources>

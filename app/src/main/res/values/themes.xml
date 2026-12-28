@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="phone_background">#FF0B0F15</color>
+
+    <!-- návod v telefonu, pozadí jde i pod systémové lišty -->
+    <style name="PhoneTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/phone_background</item>
+    </style>
+</resources>

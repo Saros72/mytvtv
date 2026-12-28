@@ -57,9 +57,11 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.floor
 
 private const val TYPE_MS = 45L
 private const val AGAIN_MS = 500L           // pauza, než se ukázka spustí znovu
+private const val QR_CELLS = 25             // tolik čtverečků má na šířku kód ukázkové adresy
 
 private val PhoneBg = Color(0xFF0B0F15)
 private val Shell = Color(0xFF171C25)
@@ -259,7 +261,7 @@ private fun TvSetup() {
             modifier = Modifier.padding(top = 12.dp))
         Text(stringResource(R.string.setup_same_network), color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TvCard(R.string.setup_scan) { QrCode("http://$SAMPLE_ADDRESS/?k=$SAMPLE_CODE", 96.dp) }
+            TvCard(R.string.setup_scan) { SampleQr() }
             TvCard(R.string.setup_open) {
                 Text(SAMPLE_ADDRESS, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(stringResource(R.string.setup_enter_code), color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp))
@@ -280,6 +282,14 @@ private fun TvCard(title: Int, content: @Composable () -> Unit) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
+}
+
+/** Strana je přesný násobek čtverečku, jinak by mezi nimi byly vidět čárky. */
+@Composable
+private fun SampleQr() {
+    val density = LocalDensity.current.density
+    val cell = floor(96 * density / QR_CELLS)
+    QrCode("http://$SAMPLE_ADDRESS/?k=$SAMPLE_CODE", (cell * QR_CELLS / density).dp)
 }
 
 // --- nakreslený telefon, 236 × 416 dp ---
@@ -346,7 +356,7 @@ private fun Device(name: Int, checked: Boolean, tapped: Boolean) {
 private fun BoxScope.Camera(tap: Tap?) {
     Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(modifier = Modifier.size(152.dp), contentAlignment = Alignment.Center) {
-            QrCode("http://$SAMPLE_ADDRESS/?k=$SAMPLE_CODE", 96.dp)
+            SampleQr()
             // rohy hledáčku
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val arm = 26.dp.toPx()
@@ -404,7 +414,7 @@ private fun OverviewPage() {
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp)) {
         Text(stringResource(R.string.help_overview), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 6.dp))
-        for (r in HELP_ROWS) Row(modifier = Modifier.heightIn(min = 45.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (r in HELP_ROWS) Row(modifier = Modifier.heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(modifier = Modifier.width(136.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (b in r.keys) KeyCap(b)

@@ -230,6 +230,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var okJob: Job? = null
     private var clockJob: Job? = null
     private var epgJob: Job? = null
+    private var epgNames: Job? = null       // příprava názvů kanálů pro porovnání s EPG
     private var epg = Epg.EMPTY
     private var epgLoaded = false       // uložené EPG už je přečtené
     private var epgTried = 0L
@@ -435,11 +436,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun updateGuide() {
         val list = channels
         val data = epg
-        guide = withContext(Dispatchers.Default) {
-            buildMap { for (ch in list) data.find(ch)?.let { put(ch, it) } }
+        val (found, count) = withContext(Dispatchers.Default) {
+            val map = buildMap { for (ch in list) data.find(ch)?.let { put(ch, it) } }
+            map to list.count { it in map }
         }
-        epgStatus = if (guide.isEmpty()) null
-            else text(R.string.epg_summary, list.count { it in guide }, list.size)
+        guide = found
+        epgStatus = if (count == 0) null else text(R.string.epg_summary, count, list.size)
     }
 
     /**
@@ -447,9 +449,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * [check] se jen zeptá serveru, jestli je soubor novější. Po chybě to zkusí znovu za hodinu.
      */
     private fun updateEpg(force: Boolean, check: Boolean = false) {
-        val url = epgUrl.ifEmpty { playlistEpg ?: "" }
-        if (url.isEmpty()) {
+        if (epgAddress().isEmpty()) {
             if (force) {
+                epgNames?.cancel()
                 epgJob?.cancel()
                 epgFile.delete()
                 epg = Epg.EMPTY
@@ -459,8 +461,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val time = System.currentTimeMillis()
         if (!force && !check && (epgJob?.isActive == true || time - epgTried < HOUR_MS)) return
-        val ids = channels.mapNotNull { it.epgId?.lowercase() }.toSet()
-        val titles = channels.flatMap { listOfNotNull(it.epgName, it.title) }.map { simpleName(it) }.toSet()
+        if (!force && epgNames?.isActive == true) return
+        if (force) epgStatus = text(R.string.epg_downloading)
+        epgNames?.cancel()
+        epgNames = viewModelScope.launch {
+            // u velkého playlistu to trvá i několik sekund, proto na pozadí; když se playlist mezitím změní, znovu
+            var names: Pair<Set<String>, Set<String>>
+            do {
+                val list = channels
+                names = withContext(Dispatchers.Default) {
+                    list.mapNotNull { it.epgId?.lowercase() }.toSet() to
+                        list.flatMap { listOfNotNull(it.epgName, it.title) }.map { simpleName(it) }.toSet()
+                }
+            } while (list !== channels)
+            updateEpg(names.first, names.second, force, check)
+        }
+    }
+
+    private fun epgAddress(): String = epgUrl.ifEmpty { playlistEpg ?: "" }
+
+    private fun updateEpg(ids: Set<String>, titles: Set<String>, force: Boolean, check: Boolean) {
+        val url = epgAddress()
+        if (url.isEmpty()) return
+        val time = System.currentTimeMillis()
         val content = "$url ${ids.hashCode()} ${titles.hashCode()}"
         val changed = force || epg.programmes.isEmpty() || prefs.getString("epgContent", null) != content
         val known = Version(prefs.getString("epgEtag", null), prefs.getString("epgModified", null))

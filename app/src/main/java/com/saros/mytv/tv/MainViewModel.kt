@@ -929,9 +929,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listTop = fitTop(listTop, listPos, listItems.size)
     }
 
-    private fun moveGroup(dir: Int) {
+    /** Držení se zastaví na kraji, vlevo tedy na oblíbených. Dokola jen novým stiskem. */
+    private fun moveGroup(dir: Int, first: Boolean) {
         val groups = groups()
-        showGroup(groups[(groups.indexOf(listGroup) + dir + groups.size) % groups.size])
+        val next = groups.indexOf(listGroup) + dir
+        if (next in groups.indices || first) showGroup(groups[(next + groups.size) % groups.size])
     }
 
     private fun toggleFavorite(index: Int) {
@@ -1319,7 +1321,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun onHorizontal(dir: Int, first: Boolean) {
         when {
             peek -> {}
-            listOpen -> moveGroup(dir)
+            listOpen -> moveGroup(dir, first)
             epgOpen -> if (first && epgDay + dir in EPG_DAYS) showEpgDay(epgDay + dir)
             toolsOpen -> tool = Tool.entries[(tool.ordinal + dir + Tool.entries.size) % Tool.entries.size]
             tracksOpen -> showTrackColumn(if (dir < 0) 0 else 1)

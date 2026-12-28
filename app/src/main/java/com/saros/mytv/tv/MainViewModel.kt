@@ -30,6 +30,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -232,6 +234,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var okJob: Job? = null
     private var clockJob: Job? = null
     private var epgJob: Job? = null
+    private val epgLock = Mutex()           // zrušené stahování ještě chvíli dobíhá, další na něj musí počkat
     private var epgNames: Job? = null       // příprava názvů kanálů pro porovnání s EPG
     private var epg = Epg.EMPTY
     private var epgLoaded = false       // uložené EPG už je přečtené
@@ -490,9 +493,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (force) {
                 epgNames?.cancel()
                 epgJob?.cancel()
-                epgFile.delete()
                 epg = Epg.EMPTY
-                viewModelScope.launch { updateGuide() }
+                epgJob = viewModelScope.launch {
+                    updateGuide()
+                    withContext(Dispatchers.IO) { epgLock.withLock { epgFile.delete() } }
+                }
             }
             return
         }
@@ -535,7 +540,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (changed) epgStatus = text(R.string.epg_downloading)
         epgJob = viewModelScope.launch {
             try {
-                val new = withContext(Dispatchers.IO) { fetchEpg(url, known, ids, titles, content) }
+                val new = withContext(Dispatchers.IO) { epgLock.withLock { fetchEpg(url, known, ids, titles, content) } }
                 if (new != null) {
                     epg = new
                     updateGuide()

@@ -67,7 +67,7 @@ private fun Bars(levels: AudioLevels, modifier: Modifier) {
         for (b in 0 until BANDS) {
             val half = (size.height - width) / 2 * shown[b]
             for (x in listOf(size.width / 2 - (b + 0.5f) * step, size.width / 2 + (b + 0.5f) * step))
-                drawLine(Teal, Offset(x, size.height / 2 - half - 0.5f), Offset(x, size.height / 2 + half + 0.5f), width, StrokeCap.Round)
+                drawLine(Accent, Offset(x, size.height / 2 - half - 0.5f), Offset(x, size.height / 2 + half + 0.5f), width, StrokeCap.Round)
         }
     }
 }

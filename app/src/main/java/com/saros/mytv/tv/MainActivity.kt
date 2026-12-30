@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Teal, onPrimary = Color.Black)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = Color.Black)) {
                 CompositionLocalProvider(LocalTextStyle provides TextStyle.Default) {
                     PlayerScreen(viewModel, onExit = { finish() })
                 }

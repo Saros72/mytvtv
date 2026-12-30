@@ -125,7 +125,7 @@ private fun PinCell(typed: Boolean, active: Boolean, digit: Int) {
             modifier = Modifier
                 .size(width = 44.dp, height = 50.dp)
                 .background(if (active) CardSelected else CardBg, shape)
-                .border(2.dp, if (active) Teal else CardActive, shape),
+                .border(2.dp, if (active) Accent else CardActive, shape),
             contentAlignment = Alignment.Center
         ) {
             if (typed) Box(modifier = Modifier.size(10.dp).background(Color.White, CircleShape))
@@ -144,7 +144,7 @@ private fun PinArrow(up: Boolean, visible: Boolean) {
         p.lineTo(size.width, if (up) size.height else 0f)
         p.lineTo(0f, if (up) size.height else 0f)
         p.close()
-        drawPath(p, Teal)
+        drawPath(p, Accent)
     }
 }
 
@@ -197,7 +197,7 @@ private fun ChannelRow(
             textAlign = TextAlign.Center, modifier = Modifier.width(64.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = if (playing) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                Text(title, color = if (playing) Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Star(favorite, Modifier.padding(start = 8.dp).size(15.dp))
                 if (programme != null) InfoIcon(Modifier.padding(start = 10.dp).size(15.dp))
@@ -207,7 +207,7 @@ private fun ChannelRow(
                 Text(programme.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 // mezery nad pořadem a pod ním vypadají stejně velké
-                ProgressRow(programme, now, if (playing) Teal else Color.White.copy(alpha = 0.5f), 11,
+                ProgressRow(programme, now, if (playing) Accent else Color.White.copy(alpha = 0.5f), 11,
                     Modifier.padding(top = 3.5.dp))
             }
         }

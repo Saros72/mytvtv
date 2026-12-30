@@ -55,7 +55,7 @@ fun SetupScreen(vm: MainViewModel) {
     var manual by remember { mutableStateOf(false) }
     BackHandler(enabled = manual) { manual = false }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xF2141922))) {
+    Box(modifier = Modifier.fillMaxSize().background(SetupBg)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -92,7 +92,7 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    Text(stringResource(R.string.setup_title), color = Teal, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.setup_title), color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
     Text(
         if (address == null) stringResource(R.string.setup_no_network)
         else stringResource(R.string.setup_same_network),
@@ -107,7 +107,7 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
             Text(address, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(stringResource(R.string.setup_enter_code), color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp,
                 modifier = Modifier.padding(top = 22.dp))
-            Text(vm.setupCode, color = Teal, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+            Text(vm.setupCode, color = Accent, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         }
     }
     // stejně široká tlačítka podle delšího textu
@@ -203,7 +203,7 @@ private fun TvButton(text: String, modifier: Modifier = Modifier, onClick: () ->
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (focused) Teal else CardActive,
+            containerColor = if (focused) Accent else CardActive,
             contentColor = if (focused) Color.Black else Color.White
         ),
         modifier = modifier.onFocusChanged { focused = it.isFocused }

@@ -36,7 +36,7 @@ fun EpgList(vm: MainViewModel, channel: Channel) {
     ListPanel(
         title = channel.title,
         subtitle = "${stringResource(DAY_NAMES[vm.epgDay - EPG_DAYS.first])}, $date",
-        subtitleColor = if (vm.epgDay == 0) Teal else Color.White.copy(alpha = 0.7f),
+        subtitleColor = if (vm.epgDay == 0) Accent else Color.White.copy(alpha = 0.7f),
         left = vm.epgDay > EPG_DAYS.first,
         right = vm.epgDay < EPG_DAYS.last
     ) {
@@ -77,7 +77,7 @@ private fun ProgrammeRow(p: Programme, now: Long, selected: Boolean, played: Boo
             .alpha(if (p.end <= now && !playable) 0.45f else 1f),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(p.title, color = if (played) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+        Text(p.title, color = if (played) Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         // ikony jsou u času, aby neubíraly místo názvu
         Row(modifier = Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {

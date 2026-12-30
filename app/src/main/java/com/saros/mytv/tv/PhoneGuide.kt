@@ -104,7 +104,7 @@ fun PhoneGuide() {
                 val last = pager.currentPage == PAGES - 1
                 Text(
                     stringResource(if (last) R.string.phone_restart else if (pager.currentPage == 0) R.string.phone_start else R.string.phone_next),
-                    color = Teal, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     modifier = Modifier.clickable { open(if (last) 0 else pager.currentPage + 1) }
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 )
@@ -245,7 +245,7 @@ private fun TvHome(show: TvShow) {
                     if (app) Logo(Modifier.size(42.dp).alpha(if (done) 1f else 0.35f))
                     if (app && !done) Canvas(modifier = Modifier.align(Alignment.BottomCenter).padding(9.dp).fillMaxWidth().height(3.dp)) {
                         drawLine(Color.White.copy(alpha = 0.2f), Offset(0f, center.y), Offset(size.width, center.y), size.height, StrokeCap.Round)
-                        drawLine(Teal, Offset(0f, center.y), Offset(size.width * 0.6f, center.y), size.height, StrokeCap.Round)
+                        drawLine(Accent, Offset(0f, center.y), Offset(size.width * 0.6f, center.y), size.height, StrokeCap.Round)
                     }
                 }
             }
@@ -257,7 +257,7 @@ private fun TvHome(show: TvShow) {
 @Composable
 private fun TvSetup() {
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFF141922)), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.setup_title), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.setup_title), color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 12.dp))
         Text(stringResource(R.string.setup_same_network), color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -265,7 +265,7 @@ private fun TvSetup() {
             TvCard(R.string.setup_open) {
                 Text(SAMPLE_ADDRESS, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(stringResource(R.string.setup_enter_code), color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp))
-                Text(SAMPLE_CODE, color = Teal, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                Text(SAMPLE_CODE, color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -306,7 +306,7 @@ private fun DrawnPhone(s: PhoneScene, tap: Tap?) {
             PhoneScreen.FORM -> Form(s, tap)
             PhoneScreen.CATEGORIES -> Categories(tap)
             PhoneScreen.DONE -> Column(modifier = Modifier.align(Alignment.Center)) {
-                Text(stringResource(R.string.form_done), color = Teal, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.form_done), color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.form_done_text), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 22.sp,
                     modifier = Modifier.padding(top = 8.dp))
             }
@@ -342,8 +342,8 @@ private fun Device(name: Int, checked: Boolean, tapped: Boolean) {
     ) {
         Text(stringResource(name), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         val shape = RoundedCornerShape(5.dp)
-        Canvas(modifier = Modifier.size(20.dp).background(if (checked) Teal else Color.Transparent, shape)
-            .border(2.dp, if (checked) Teal else Color.White.copy(alpha = 0.5f), shape)) {
+        Canvas(modifier = Modifier.size(20.dp).background(if (checked) Accent else Color.Transparent, shape)
+            .border(2.dp, if (checked) Accent else Color.White.copy(alpha = 0.5f), shape)) {
             if (checked) {
                 val corner = Offset(size.width * 0.43f, size.height * 0.7f)
                 drawLine(Color.Black, Offset(size.width * 0.24f, size.height * 0.51f), corner, 2.dp.toPx(), StrokeCap.Round)
@@ -363,8 +363,8 @@ private fun BoxScope.Camera(tap: Tap?) {
                 val arm = 26.dp.toPx()
                 val line = 3.dp.toPx()
                 for (x in listOf(line, size.width - line)) for (y in listOf(line, size.height - line)) {
-                    drawLine(Teal, Offset(x, y), Offset(if (x > arm) x - arm else x + arm, y), line, StrokeCap.Round)
-                    drawLine(Teal, Offset(x, y), Offset(x, if (y > arm) y - arm else y + arm), line, StrokeCap.Round)
+                    drawLine(Accent, Offset(x, y), Offset(if (x > arm) x - arm else x + arm, y), line, StrokeCap.Round)
+                    drawLine(Accent, Offset(x, y), Offset(x, if (y > arm) y - arm else y + arm), line, StrokeCap.Round)
                 }
             }
         }
@@ -375,7 +375,7 @@ private fun BoxScope.Camera(tap: Tap?) {
 @Composable
 private fun Form(s: PhoneScene, tap: Tap?) {
     Column {
-        Text(stringResource(R.string.form_title), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.form_title), color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Field(R.string.playlist_label, s.playlist, s.typing && s.epg.isEmpty())
         Field(R.string.epg_label, s.epg, s.typing && s.epg.isNotEmpty())
         Field(R.string.form_code, SAMPLE_CODE, false)
@@ -386,7 +386,7 @@ private fun Form(s: PhoneScene, tap: Tap?) {
 @Composable
 private fun Categories(tap: Tap?) {
     Column {
-        Text(stringResource(R.string.form_title), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.form_title), color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.form_categories), color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
         Device(R.string.help_group_general, checked = true, tapped = false)
         Device(R.string.help_group_movies, checked = true, tapped = false)
@@ -401,11 +401,11 @@ private fun Field(label: Int, value: String, active: Boolean) {
     Text(stringResource(label), color = Dim, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
     Row(
         modifier = Modifier.fillMaxWidth().height(36.dp).background(Color(0xFF0F141C), shape)
-            .border(1.dp, if (active) Teal else CardActive, shape).padding(horizontal = 9.dp),
+            .border(1.dp, if (active) Accent else CardActive, shape).padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(value, color = Color.White, fontSize = 13.sp, maxLines = 1)
-        if (active) Box(modifier = Modifier.padding(start = 1.dp).size(2.dp, 17.dp).background(Teal))
+        if (active) Box(modifier = Modifier.padding(start = 1.dp).size(2.dp, 17.dp).background(Accent))
     }
 }
 
@@ -413,7 +413,7 @@ private fun Field(label: Int, value: String, active: Boolean) {
 private fun PhoneButton(text: String, tapped: Boolean, modifier: Modifier, quiet: Boolean = false) {
     Box(
         modifier = modifier.fillMaxWidth().height(42.dp)
-            .background(if (tapped) Color.White else if (quiet) CardSelected else Teal, RoundedCornerShape(10.dp)),
+            .background(if (tapped) Color.White else if (quiet) CardSelected else Accent, RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = if (quiet && !tapped) Color.White else Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)

@@ -321,6 +321,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         })
+        blueLook = prefs.getBoolean("blue", false)
         if (playlistUrl.isEmpty()) setupOpen = true
         else viewModelScope.launch { startSaved() }
     }
@@ -455,6 +456,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return if (secret && host.isNotEmpty()) said.replace(url, "…").replace(host, "…") else said
     }
 
+    private suspend fun submit(playlist: String, epg: String, choice: Choice): String? {
+        val error = load(playlist, epg, choice.off, choice.flat)
+        if (error == null) {
+            blueLook = choice.blue
+            prefs.edit().putBoolean("blue", choice.blue).apply()
+        }
+        return error
+    }
+
     /** Záložní zadání ovladačem. Prázdné pole nechá skrytý playlist, jak je. */
     fun submit(playlist: String, epg: String) {
         val url = playlist.ifBlank { hiddenUrl }
@@ -481,7 +491,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             draft = url to list
             val off = if (url == playlistUrl) hiddenGroups() else emptySet()
             val groups = list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
-            return Choice(groups, flat && url == playlistUrl)
+            return Choice(groups, flat && url == playlistUrl, blueLook)
         } catch (e: Exception) {
             throw IOException(text(R.string.error_playlist, reason(e, url)))
         }
@@ -926,7 +936,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 saved = { playlistUrl.takeIf { !isHidden(it) }.orEmpty() to epgUrl },
                 hidden = { hiddenUrl },
                 prepare = ::prepare,
-                submit = { p, e, hide, flat -> runBlocking(Dispatchers.Main) { load(p, e, hide, flat) } }
+                blue = { blueLook },
+                submit = { p, e, choice -> runBlocking(Dispatchers.Main) { submit(p, e, choice) } }
             )
             server = s
             setupAddress = localIp()?.let { "http://$it:${s.port}" }

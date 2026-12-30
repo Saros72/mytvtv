@@ -52,6 +52,7 @@
     <string name="form_all_on">Turn all on</string>
     <string name="form_all_off">Turn all off</string>
     <string name="form_none">Keep at least one category on.</string>
+    <string name="form_blue">Blue theme</string>
     <string name="form_flat">Do not show categories</string>
     <string name="form_flat_hint">One list of channels on the TV</string>
     <string name="form_done">Done</string>

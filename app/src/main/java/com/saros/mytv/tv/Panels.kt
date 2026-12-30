@@ -107,8 +107,8 @@ private fun SeekRow(p: Programme, time: Long, modifier: Modifier) {
             val x = r + (size.width - 2 * r) * progress
             val w = 3.dp.toPx()
             drawLine(Color.White.copy(alpha = 0.2f), Offset(w / 2, y), Offset(size.width - w / 2, y), w, StrokeCap.Round)
-            drawLine(Teal, Offset(w / 2, y), Offset(x, y), w, StrokeCap.Round)
-            drawCircle(Teal, r, Offset(x, y))
+            drawLine(Accent, Offset(w / 2, y), Offset(x, y), w, StrokeCap.Round)
+            drawCircle(Accent, r, Offset(x, y))
         }
         Text(hhmm(p.end), color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
     }
@@ -134,11 +134,11 @@ fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
             Text("${vm.numbers[vm.current]}", color = Color.White.copy(alpha = 0.5f), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 12.dp))
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(channel.title, color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                Text(channel.title, color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (archive) Text(stringResource(R.string.from_archive), color = Teal, fontSize = 12.sp,
+                if (archive) Text(stringResource(R.string.from_archive), color = Accent, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1,
-                    modifier = Modifier.padding(start = 12.dp).border(1.dp, Teal, RoundedCornerShape(4.dp))
+                    modifier = Modifier.padding(start = 12.dp).border(1.dp, Accent, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 1.dp))
             }
             if (archive) {
@@ -157,7 +157,7 @@ fun InfoBar(vm: MainViewModel, channel: Channel, programme: Programme?) {
                 color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp))
         }
         if (archive && programme != null) SeekRow(programme, time, Modifier.padding(top = 6.dp))
-        else ProgressRow(programme, vm.now, Teal, 14, Modifier.padding(top = 6.dp))
+        else ProgressRow(programme, vm.now, Accent, 14, Modifier.padding(top = 6.dp))
     }
 }
 
@@ -227,7 +227,7 @@ private fun Modifier.scrollbar(state: ScrollState) = drawWithContent {
         val thumb = (size.height * size.height / (size.height + max)).coerceAtLeast(24.dp.toPx())
         val y = (size.height - thumb) * state.value / max
         drawRoundRect(Color.White.copy(alpha = 0.15f), Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
-        drawRoundRect(Teal, Offset(x, y), Size(w, thumb), CornerRadius(w / 2))
+        drawRoundRect(Accent, Offset(x, y), Size(w, thumb), CornerRadius(w / 2))
     }
 }
 
@@ -237,12 +237,12 @@ fun ToolsPanel(selected: Tool, clockOn: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(12.dp)
     Row(modifier = modifier.panel(14.dp).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (t in Tool.entries) {
-            val color = if (t == Tool.CLOCK && clockOn) Teal else Color.White
+            val color = if (t == Tool.CLOCK && clockOn) Accent else Color.White
             Box(
                 modifier = Modifier
                     .size(56.dp)
                     .background(if (t == selected) CardActive else Color.Transparent, shape)
-                    .border(2.dp, if (t == selected) Teal else Color.Transparent, shape),
+                    .border(2.dp, if (t == selected) Accent else Color.Transparent, shape),
                 contentAlignment = Alignment.Center
             ) {
                 ToolIcon(t, color, Modifier.size(28.dp))
@@ -264,7 +264,7 @@ fun NumberPanel(number: String, title: String?, modifier: Modifier) {
         modifier = modifier.widthIn(min = 170.dp, max = 320.dp).panel().padding(horizontal = 24.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(number, color = Teal, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Text(number, color = Accent, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Text(title ?: stringResource(R.string.no_channel), color = Color.White.copy(alpha = if (title == null) 0.5f else 0.85f),
             fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -309,7 +309,7 @@ private fun TrackColumn(vm: MainViewModel, column: Int, title: String, names: Li
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            Text(names[i], color = if (i == active) Teal else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            Text(names[i], color = if (i == active) Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -347,7 +347,7 @@ fun StreamInfoPanel(player: ExoPlayer, meter: VideoMeter, size: IntArray, modifi
     val rows = streamRows(player, meter.read(), stringResource(R.string.stream_direct))
     size[0] = maxOf(size[0], rows.size)
     Column(modifier = modifier.width(440.dp).panel().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text(stringResource(R.string.stream_info), color = Teal, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.stream_info), color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 8.dp))
         for (i in 0 until size[0]) {
             val row = rows.getOrNull(i)
@@ -495,7 +495,7 @@ fun LockIcon(modifier: Modifier) {
 fun PauseIcon(modifier: Modifier) {
     Box(modifier = modifier.size(76.dp).panel(16.dp), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            repeat(2) { Box(modifier = Modifier.size(width = 8.dp, height = 28.dp).background(Teal, RoundedCornerShape(2.dp))) }
+            repeat(2) { Box(modifier = Modifier.size(width = 8.dp, height = 28.dp).background(Accent, RoundedCornerShape(2.dp))) }
         }
     }
 }

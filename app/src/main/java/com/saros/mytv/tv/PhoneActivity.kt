@@ -29,7 +29,7 @@ class PhoneActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Teal, onPrimary = Color.Black)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = Color.Black)) {
                 CompositionLocalProvider(LocalTextStyle provides TextStyle.Default) { PhoneGuide() }
             }
         }

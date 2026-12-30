@@ -24,8 +24,10 @@ fun localIp(): String? = try {
 /** Kategorie z playlistu, [on] = zobrazuje se na TV. */
 class Category(val name: String, val channels: Int, val on: Boolean)
 
-/** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat. */
-class Choice(val groups: List<Category>, val flat: Boolean)
+/** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat, [blue] = modrý vzhled. */
+class Choice(val groups: List<Category>, val flat: Boolean, val blue: Boolean) {
+    val off: Set<String> get() = groups.filter { !it.on }.map { it.name }.toSet()
+}
 
 /**
  * Formulář pro telefon v místní síti. Běží jen při otevřeném nastavení.
@@ -39,7 +41,8 @@ class SetupServer(
     private val saved: () -> Pair<String, String>,
     private val hidden: () -> String,           // uložená adresa, která se nesmí ukázat, jinak prázdné
     private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
-    private val submit: (playlist: String, epg: String, hide: Set<String>, flat: Boolean) -> String?    // vrací chybu, null = v pořádku
+    private val blue: () -> Boolean,
+    private val submit: (playlist: String, epg: String, choice: Choice) -> String?      // vrací chybu, null = v pořádku
 ) {
     private val socket = try { ServerSocket(8585) } catch (e: Exception) { ServerSocket(0) }
     val port: Int get() = socket.localPort
@@ -101,14 +104,12 @@ class SetupServer(
         if (choice == null) {
             choice = try { prepare(url) } catch (x: Exception) { return form(p, e, code(), x.message) }
             loaded = url to choice
-            if (choice.groups.size > 1) return form(p, e, code(), null, choice)      // jedna kategorie: není co vybírat
-        } else {
-            choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }, "flat" in f)
-            if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
+            return form(p, e, code(), null, choice)
         }
-        val many = choice.groups.size > 1
-        val off = if (many) choice.groups.filter { !it.on }.map { it.name }.toSet() else emptySet()
-        val error = submit(url, e, off, many && choice.flat)
+        val many = choice.groups.size > 1       // z jedné kategorie se nevybírá
+        choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, !many || i in checked) }, "flat" in f, "blue" in f)
+        if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
+        val error = submit(url, e, choice)
         return if (error != null) form(p, e, code(), error)
         else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
             if (e.isEmpty()) "" else "<p>${text(R.string.form_done_epg)}</p>")
@@ -125,38 +126,42 @@ class SetupServer(
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
         <button id=b>${text(R.string.form_load)}</button>"""}
         </form>
-        """.trimIndent()
+        """.trimIndent(), choice?.blue ?: blue()
     )
 
     private fun categories(k: String, choice: Choice) = """
         <input type=hidden name=k value="${esc(k)}"><input type=hidden name=n value=${choice.groups.size}>
-        <div class="l o"><label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
+        <div class="l o"><label class=g><span>${text(R.string.form_blue)}</span><input type=checkbox name=blue value=1${if (choice.blue) " checked" else ""} onchange="document.documentElement.className=checked?'blue':''"></label>
+        ${if (choice.groups.size > 1) groups(choice) else "</div>"}
+        <div class=s><button id=b>${text(R.string.save)}</button></div>"""
+
+    private fun groups(choice: Choice) = """
+        <label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
         <div class=h><b>${text(R.string.form_categories)}</b><a id=a></a></div>
         <div class="l c">""" + choice.groups.withIndex().joinToString("") { (i, g) ->
             "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" +
                 "<input type=checkbox name=g value=$i${if (g.on) " checked" else ""}></label>"
         } + """</div>
-        <div class=s><button id=b>${text(R.string.save)}</button></div>
         <script>
         const c=[...document.querySelectorAll('.c input')],a=document.getElementById('a'),all=()=>c.every(x=>x.checked);
         const t=()=>a.textContent=all()?'${text(R.string.form_all_off)}':'${text(R.string.form_all_on)}';
         a.onclick=()=>{const v=!all();c.forEach(x=>x.checked=v);t()};c.forEach(x=>x.onchange=t);t()
         </script>"""
 
-    private fun page(content: String) = """
-        <!doctype html><html><meta charset=utf-8>
+    private fun page(content: String, inBlue: Boolean = blue()) = """
+        <!doctype html><html${if (inBlue) " class=blue" else ""}><meta charset=utf-8>
         <meta name=viewport content="width=device-width,initial-scale=1"><title>${text(R.string.form_title)}</title>
         <style>
-        :root{color-scheme:dark}body{margin:0;padding:24px;background:#141922;color:#fff;font:16px system-ui,sans-serif}
-        h1{color:#02d9c5;font-size:24px;margin:0 0 20px}label{display:block;margin:0 0 18px;color:#b9c0ca}
-        input{box-sizing:border-box;width:100%;margin-top:6px;padding:14px;border:1px solid #2a3a52;border-radius:10px;background:#1e2530;color:#fff;font-size:16px}
-        button{width:100%;padding:15px;border:0;border-radius:10px;background:#02d9c5;color:#000;font-size:17px;font-weight:700}
+        :root{color-scheme:dark;--a:#02d9c5;--b:#141922;--c:#1e2530;--l:#2a3a52}.blue{--a:#f8cd88;--b:#202a46;--c:#2a3558;--l:#46547f}body{margin:0;padding:24px;background:var(--b);color:#fff;font:16px system-ui,sans-serif}
+        h1{color:var(--a);font-size:24px;margin:0 0 20px}label{display:block;margin:0 0 18px;color:#b9c0ca}
+        input{box-sizing:border-box;width:100%;margin-top:6px;padding:14px;border:1px solid var(--l);border-radius:10px;background:var(--c);color:#fff;font-size:16px}
+        button{width:100%;padding:15px;border:0;border-radius:10px;background:var(--a);color:#000;font-size:17px;font-weight:700}
         .h{display:flex;justify-content:space-between;align-items:center;margin:28px 0 10px}.h b{font-size:18px}
-        .h a{color:#02d9c5;padding:8px 0;cursor:pointer}.l{border:1px solid #2a3a52;border-radius:10px;background:#1e2530}
+        .h a{color:var(--a);padding:8px 0;cursor:pointer}.l{border:1px solid var(--l);border-radius:10px;background:var(--c)}
         .g{display:flex;justify-content:space-between;align-items:center;margin:0;padding:13px 14px;color:#fff}
-        .g+.g{border-top:1px solid #2a3a52}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}.g .n{display:block;margin:3px 0 0}.o{margin-top:28px}
-        .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:#02d9c5}
-        .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:#141922}
+        .g+.g{border-top:1px solid var(--l)}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}.g .n{display:block;margin:3px 0 0}.o{margin-top:28px}
+        .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:var(--a)}
+        .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:var(--b)}
         button:disabled{opacity:.6}.e{padding:12px;border-radius:10px;background:#4a1f25;color:#fff}
         </style>
     """.trimIndent() + "\n" + content

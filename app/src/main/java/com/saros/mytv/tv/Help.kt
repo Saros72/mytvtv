@@ -199,7 +199,7 @@ fun Remote(used: Set<Btn>?, pressed: Btn?, modifier: Modifier, hold: () -> Float
         val held = REMOTE.firstOrNull { it.btn == pressed }
         if (held != null) Canvas(modifier = Modifier.at(held.x + held.w / 2 - 39, held.y + held.h / 2 - 39, 78, 78)) {
             val width = 5.dp.toPx()
-            if (hold() > 0f) drawArc(Teal, -90f, 360f * hold(), false, Offset(width, width),
+            if (hold() > 0f) drawArc(Accent, -90f, 360f * hold(), false, Offset(width, width),
                 Size(size.width - 2 * width, size.height - 2 * width), style = Stroke(width, cap = StrokeCap.Round))
         }
     }
@@ -283,7 +283,7 @@ fun TvScreen(s: Scene) {
             modifier = Modifier.align(Alignment.Center).widthIn(min = 120.dp).panel(9.dp).padding(horizontal = 24.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(s.number, color = Teal, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(s.number, color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
             Text(if (s.number == "13") channelName(2) else " ", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
         }
         if (s.paused) PauseIcon(Modifier.align(Alignment.Center).padding(bottom = 40.dp))
@@ -325,10 +325,10 @@ private fun MiniBar(s: Scene, modifier: Modifier) {
     Column(modifier = modifier.fillMaxWidth().panel(9.dp).padding(horizontal = 14.dp, vertical = 9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${11 + s.channel}", color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text(channelName(s.channel), color = Teal, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            Text(channelName(s.channel), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 9.dp))
-            if (s.archive != null) Text(stringResource(R.string.from_archive), color = Teal, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 9.dp).border(1.dp, Teal, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+            if (s.archive != null) Text(stringResource(R.string.from_archive), color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 9.dp).border(1.dp, Accent, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
             Box(modifier = Modifier.weight(1f))
             if (s.archive != null) {
                 BackIcon(Modifier.size(15.dp))
@@ -350,8 +350,8 @@ private fun MiniBar(s: Scene, modifier: Modifier) {
                 val r = size.height / 2
                 val x = r + (size.width - 2 * r) * (s.archive ?: 0.43f)
                 drawLine(Color.White.copy(alpha = 0.2f), Offset(0f, y), Offset(size.width, y), 3.dp.toPx(), StrokeCap.Round)
-                drawLine(Teal, Offset(0f, y), Offset(x, y), 3.dp.toPx(), StrokeCap.Round)
-                if (s.archive != null) drawCircle(Teal, r, Offset(x, y))
+                drawLine(Accent, Offset(0f, y), Offset(x, y), 3.dp.toPx(), StrokeCap.Round)
+                if (s.archive != null) drawCircle(Accent, r, Offset(x, y))
             }
             Text(if (s.archive != null) "20:00" else "21:35", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
         }
@@ -377,10 +377,10 @@ private fun MiniTools(selected: Tool, clockOn: Boolean, modifier: Modifier) {
         for (t in Tool.entries) Box(
             modifier = Modifier.size(44.dp)
                 .background(if (t == selected) CardActive else Color.Transparent, shape)
-                .border(2.dp, if (t == selected) Teal else Color.Transparent, shape),
+                .border(2.dp, if (t == selected) Accent else Color.Transparent, shape),
             contentAlignment = Alignment.Center
         ) {
-            ToolIcon(t, if (t == Tool.CLOCK && clockOn) Teal else Color.White, Modifier.size(22.dp))
+            ToolIcon(t, if (t == Tool.CLOCK && clockOn) Accent else Color.White, Modifier.size(22.dp))
         }
     }
 }
@@ -409,7 +409,7 @@ private fun MiniList(s: Scene, modifier: Modifier) {
         (if (s.movies) listOf(2, 0) else listOf(0, 1, 2, 3)).forEachIndexed { row, channel ->
             Row(modifier = Modifier.miniRow(row == s.list), verticalAlignment = Alignment.CenterVertically) {
                 Text("${11 + channel}", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp, modifier = Modifier.width(32.dp))
-                Text(channelName(channel), color = if (channel == s.channel) Teal else Color.White, fontSize = 14.sp,
+                Text(channelName(channel), color = if (channel == s.channel) Accent else Color.White, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Star(channel == s.favorite, Modifier.size(16.dp))
                 InfoIcon(Modifier.padding(start = 9.dp).size(16.dp))
@@ -424,7 +424,7 @@ private fun MiniGuide(channel: Int, selected: Int, modifier: Modifier) {
         MiniHeader("${channelName(channel)}  ·  ${stringResource(R.string.today)}")
         GUIDE.forEachIndexed { row, g ->
             Row(modifier = Modifier.miniRow(row == selected), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(g.title), color = if (row == 2) Teal else Color.White, fontSize = 14.sp,
+                Text(stringResource(g.title), color = if (row == 2) Accent else Color.White, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(g.time, color = Dim, fontSize = 11.sp, modifier = Modifier.padding(end = 9.dp))
                 if (g.replay) ReplayIcon(Modifier.size(17.dp)) else Box(modifier = Modifier.width(17.dp))

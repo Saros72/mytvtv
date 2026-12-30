@@ -51,7 +51,6 @@
     <string name="form_all_on">Zapnout všechny</string>
     <string name="form_all_off">Vypnout všechny</string>
     <string name="form_none">Nechte zapnutou aspoň jednu kategorii.</string>
-    <string name="form_blue">Modrý vzhled</string>
     <string name="form_flat">Nezobrazovat kategorie</string>
     <string name="form_flat_hint">Na TV bude jeden seznam kanálů</string>
     <string name="form_done">Hotovo</string>

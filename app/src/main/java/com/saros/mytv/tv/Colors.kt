@@ -37,7 +37,7 @@ private val BLUE = Look(
     cardSelected = Color(0xFF3D4D80)
 )
 
-/** Modrý vzhled, vybírá se na stránce v telefonu. */
+/** Modrý vzhled, přepíná se v nástrojích. */
 var blueLook by mutableStateOf(false)
 
 private val look: Look get() = if (blueLook) BLUE else DARK

@@ -424,10 +424,30 @@ fun ToolIcon(tool: Tool, color: Color, modifier: Modifier) {
             Tool.CLOCK -> drawClock(color)
             Tool.TRACKS -> drawTracks(color)
             Tool.STREAM_INFO -> drawInfo(color)
+            Tool.LOOK -> drawDrop(color)
             Tool.SETTINGS -> drawSliders(color)
             Tool.HELP -> drawHelp(color)
         }
     }
+}
+
+/** Vzhled: kapka barvy, pravá půlka vyplněná. */
+private fun DrawScope.drawDrop(c: Color) {
+    val w = size.width
+    val right = Path().apply {
+        moveTo(w * 0.5f, w * 0.08f)
+        cubicTo(w * 0.63f, w * 0.28f, w * 0.82f, w * 0.43f, w * 0.82f, w * 0.625f)
+        cubicTo(w * 0.82f, w * 0.8f, w * 0.68f, w * 0.94f, w * 0.5f, w * 0.94f)
+    }
+    val left = Path().apply {
+        moveTo(w * 0.5f, w * 0.08f)
+        cubicTo(w * 0.37f, w * 0.28f, w * 0.18f, w * 0.43f, w * 0.18f, w * 0.625f)
+        cubicTo(w * 0.18f, w * 0.8f, w * 0.32f, w * 0.94f, w * 0.5f, w * 0.94f)
+    }
+    val line = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(left, c, style = line)
+    drawPath(right, c, style = line)
+    drawPath(right.apply { close() }, c)
 }
 
 /** Hvězdička: oblíbený bílá, jinak jen obrys stejný jako u ikony info. */

@@ -85,8 +85,9 @@ enum class Tool(val key: Int) {
     CLOCK(KeyEvent.KEYCODE_PROG_RED),
     TRACKS(KeyEvent.KEYCODE_PROG_GREEN),
     STREAM_INFO(KeyEvent.KEYCODE_PROG_YELLOW),
+    LOOK(-1),           // bez tlačítka
     SETTINGS(KeyEvent.KEYCODE_PROG_BLUE),
-    HELP(-1)            // bez tlačítka
+    HELP(-1)
 }
 
 /** Spodní panel: nic, pořad, pořad s detailem. */
@@ -456,15 +457,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return if (secret && host.isNotEmpty()) said.replace(url, "…").replace(host, "…") else said
     }
 
-    private suspend fun submit(playlist: String, epg: String, choice: Choice): String? {
-        val error = load(playlist, epg, choice.off, choice.flat)
-        if (error == null) {
-            blueLook = choice.blue
-            prefs.edit().putBoolean("blue", choice.blue).apply()
-        }
-        return error
-    }
-
     /** Záložní zadání ovladačem. Prázdné pole nechá skrytý playlist, jak je. */
     fun submit(playlist: String, epg: String) {
         val url = playlist.ifBlank { hiddenUrl }
@@ -491,7 +483,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             draft = url to list
             val off = if (url == playlistUrl) hiddenGroups() else emptySet()
             val groups = list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
-            return Choice(groups, flat && url == playlistUrl, blueLook)
+            return Choice(groups, flat && url == playlistUrl)
         } catch (e: Exception) {
             throw IOException(text(R.string.error_playlist, reason(e, url)))
         }
@@ -936,8 +928,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 saved = { playlistUrl.takeIf { !isHidden(it) }.orEmpty() to epgUrl },
                 hidden = { hiddenUrl },
                 prepare = ::prepare,
-                blue = { blueLook },
-                submit = { p, e, choice -> runBlocking(Dispatchers.Main) { submit(p, e, choice) } }
+                submit = { p, e, choice -> runBlocking(Dispatchers.Main) { load(p, e, choice.off, choice.flat) } }
             )
             server = s
             setupAddress = localIp()?.let { "http://$it:${s.port}" }
@@ -1470,7 +1461,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (it.start == archive?.start && !failed) epgOpen = false else playArchive(it)
             }
             toolsOpen -> {
-                toolsOpen = false
+                toolsOpen = tool == Tool.LOOK       // vzhled jde přepínat tam a zpátky
                 useTool(tool)
             }
             streamInfoOpen -> streamInfoOpen = false
@@ -1516,6 +1507,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val open = streamInfoOpen
                 closePanels()
                 streamInfoOpen = !open
+            }
+            Tool.LOOK -> {
+                blueLook = !blueLook
+                prefs.edit().putBoolean("blue", blueLook).apply()
             }
             Tool.SETTINGS -> openSetup()
             Tool.HELP -> openHelp()

@@ -24,8 +24,8 @@ fun localIp(): String? = try {
 /** Kategorie z playlistu, [on] = zobrazuje se na TV. */
 class Category(val name: String, val channels: Int, val on: Boolean)
 
-/** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat, [blue] = modrý vzhled. */
-class Choice(val groups: List<Category>, val flat: Boolean, val blue: Boolean) {
+/** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat. */
+class Choice(val groups: List<Category>, val flat: Boolean) {
     val off: Set<String> get() = groups.filter { !it.on }.map { it.name }.toSet()
 }
 
@@ -41,7 +41,6 @@ class SetupServer(
     private val saved: () -> Pair<String, String>,
     private val hidden: () -> String,           // uložená adresa, která se nesmí ukázat, jinak prázdné
     private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
-    private val blue: () -> Boolean,
     private val submit: (playlist: String, epg: String, choice: Choice) -> String?      // vrací chybu, null = v pořádku
 ) {
     private val socket = try { ServerSocket(8585) } catch (e: Exception) { ServerSocket(0) }
@@ -104,11 +103,12 @@ class SetupServer(
         if (choice == null) {
             choice = try { prepare(url) } catch (x: Exception) { return form(p, e, code(), x.message) }
             loaded = url to choice
-            return form(p, e, code(), null, choice)
+            if (choice.groups.size > 1) return form(p, e, code(), null, choice)
+            choice = Choice(choice.groups.map { Category(it.name, it.channels, true) }, false)      // jedna kategorie: není co vybírat
+        } else {
+            choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }, "flat" in f)
+            if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
         }
-        val many = choice.groups.size > 1       // z jedné kategorie se nevybírá
-        choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, !many || i in checked) }, "flat" in f, "blue" in f)
-        if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
         val error = submit(url, e, choice)
         return if (error != null) form(p, e, code(), error)
         else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
@@ -126,30 +126,26 @@ class SetupServer(
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
         <button id=b>${text(R.string.form_load)}</button>"""}
         </form>
-        """.trimIndent(), choice?.blue ?: blue()
+        """.trimIndent()
     )
 
     private fun categories(k: String, choice: Choice) = """
         <input type=hidden name=k value="${esc(k)}"><input type=hidden name=n value=${choice.groups.size}>
-        <div class="l o"><label class=g><span>${text(R.string.form_blue)}</span><input type=checkbox name=blue value=1${if (choice.blue) " checked" else ""} onchange="document.documentElement.className=checked?'blue':''"></label>
-        ${if (choice.groups.size > 1) groups(choice) else "</div>"}
-        <div class=s><button id=b>${text(R.string.save)}</button></div>"""
-
-    private fun groups(choice: Choice) = """
-        <label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
+        <div class="l o"><label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
         <div class=h><b>${text(R.string.form_categories)}</b><a id=a></a></div>
         <div class="l c">""" + choice.groups.withIndex().joinToString("") { (i, g) ->
             "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" +
                 "<input type=checkbox name=g value=$i${if (g.on) " checked" else ""}></label>"
         } + """</div>
+        <div class=s><button id=b>${text(R.string.save)}</button></div>
         <script>
         const c=[...document.querySelectorAll('.c input')],a=document.getElementById('a'),all=()=>c.every(x=>x.checked);
         const t=()=>a.textContent=all()?'${text(R.string.form_all_off)}':'${text(R.string.form_all_on)}';
         a.onclick=()=>{const v=!all();c.forEach(x=>x.checked=v);t()};c.forEach(x=>x.onchange=t);t()
         </script>"""
 
-    private fun page(content: String, inBlue: Boolean = blue()) = """
-        <!doctype html><html${if (inBlue) " class=blue" else ""}><meta charset=utf-8>
+    private fun page(content: String) = """
+        <!doctype html><html${if (blueLook) " class=blue" else ""}><meta charset=utf-8>
         <meta name=viewport content="width=device-width,initial-scale=1"><title>${text(R.string.form_title)}</title>
         <style>
         :root{color-scheme:dark;--a:#02d9c5;--b:#141922;--c:#1e2530;--l:#2a3a52}.blue{--a:#f8cd88;--b:#202a46;--c:#2a3558;--l:#46547f}body{margin:0;padding:24px;background:var(--b);color:#fff;font:16px system-ui,sans-serif}

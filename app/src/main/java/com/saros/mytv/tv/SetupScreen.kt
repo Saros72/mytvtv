@@ -7,11 +7,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,7 +59,7 @@ fun SetupScreen(vm: MainViewModel) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 48.dp, top = 27.dp, end = 48.dp, bottom = 52.dp),
+                .padding(start = 48.dp, top = 27.dp, end = 48.dp, bottom = 66.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = if (manual) Arrangement.Top else Arrangement.Center
         ) {
@@ -72,7 +74,7 @@ fun SetupScreen(vm: MainViewModel) {
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
-        if (!manual) Author(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
+        if (!manual) Author(Modifier.align(Alignment.BottomCenter).padding(bottom = 39.dp))
     }
 }
 
@@ -108,10 +110,14 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
             Text(vm.setupCode, color = Teal, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         }
     }
-    Row(modifier = Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        TvButton(stringResource(R.string.setup_manual), Modifier.focusRequester(focus), onManual)
+    // stejně široká tlačítka podle delšího textu
+    Row(
+        modifier = Modifier.padding(top = 14.dp).width(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        TvButton(stringResource(R.string.setup_manual), Modifier.weight(1f).focusRequester(focus), onManual)
         // poprvé ještě není co aktualizovat
-        if (vm.channels.isNotEmpty()) TvButton(stringResource(R.string.setup_reload)) { vm.reload() }
+        if (vm.channels.isNotEmpty()) TvButton(stringResource(R.string.setup_reload), Modifier.weight(1f)) { vm.reload() }
     }
 }
 

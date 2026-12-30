@@ -177,6 +177,7 @@ private fun Rows(vm: MainViewModel, rowHeight: Dp) {
 @Composable
 private fun groupTitle(group: String): String = when (group) {
     FAVORITES -> stringResource(R.string.favorites)
+    ALL -> stringResource(R.string.all_channels)
     NO_GROUP -> stringResource(R.string.other_group)
     else -> group
 }

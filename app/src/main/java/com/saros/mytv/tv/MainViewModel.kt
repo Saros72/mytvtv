@@ -62,6 +62,7 @@ private const val RESERVE_MS = 30 * 60_000L     // větší rozdíl mezi časem 
 
 private const val NO_SUBTITLES = "off"
 const val FAVORITES = "*favorites*"      // nesplete se s kategorií z playlistu
+const val ALL = "*all*"                  // jeden seznam, když se kategorie nezobrazují
 
 private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
 private val KEYS = setOf(
@@ -110,6 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var playlistError by mutableStateOf<String?>(null)
         private set
+    var reloading by mutableStateOf(false)                          // tlačítko Aktualizovat
+        private set
     var guide by mutableStateOf<Map<Channel, List<Programme>>>(emptyMap())      // program kanálů z playlistu
         private set
     var epgStatus by mutableStateOf<String?>(null)
@@ -118,6 +121,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val playlistUrl: String get() = prefs.getString("playlist", null) ?: ""
     val epgUrl: String get() = prefs.getString("epg", null) ?: ""
+    val hiddenUrl: String get() = playlistUrl.takeIf { isHidden(it) } ?: ""     // adresa s hide=true, nikde se neukáže
+    private var flat by mutableStateOf(prefs.getBoolean("flat", false))         // nezobrazovat kategorie
 
     // přehrávání
     var current by mutableIntStateOf(-1)
@@ -343,17 +348,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refresh() {
         playlistChecked = System.currentTimeMillis()
         try {
-            val url = playlistUrl
-            val full = withContext(Dispatchers.IO) { fetchPlaylist(url) }
-            val list = withContext(Dispatchers.Default) { shown(full) }
-            if (!loading && url == playlistUrl) {
-                playlistEpg = list.epgUrl
-                if (list.channels != channels) replaceChannels(list.channels)
-            }
+            fetchAgain()
         } catch (e: Exception) {
             if (e is CancellationException) throw e      // jinak hraje dál uložený playlist
         }
         updateEpg(force = false, check = true)
+    }
+
+    private suspend fun fetchAgain() {
+        val url = playlistUrl
+        val full = withContext(Dispatchers.IO) { fetchPlaylist(url) }
+        val list = withContext(Dispatchers.Default) { shown(full) }
+        if (!loading && url == playlistUrl) {
+            playlistEpg = list.epgUrl
+            if (list.channels != channels) replaceChannels(list.channels)
+        }
+    }
+
+    /** Tlačítko v nastavení. Hraje se dál, EPG stažené před chvílí se znovu nestahuje. */
+    fun reload() {
+        if (loading || reloading) return
+        reloading = true
+        playlistError = null
+        viewModelScope.launch {
+            try {
+                playlistChecked = System.currentTimeMillis()
+                fetchAgain()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                playlistError = text(R.string.error_playlist, reason(e, playlistUrl))
+            } finally {
+                reloading = false
+            }
+            if (!loading) updateEpg(force = true)
+        }
     }
 
     private suspend fun replaceChannels(list: List<Channel>) {
@@ -370,7 +398,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val same = list.indexOfFirst { it.uri == playing?.uri }
         if (same >= 0 && !locked(same)) {
             current = same
-            if (current !in indexesOf(activeGroup)) activeGroup = list[same].group
+            if (current !in indexesOf(activeGroup)) activeGroup = home(list[same].group)
         } else {
             current = -1
             val renamed = list.indexOfFirst { it.title == playing?.title }
@@ -382,8 +410,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Načte a uloží nově zadaný playlist. Vrací text chyby, null = v pořádku.
      * [hide] = kategorie vypnuté ve formuláři; null = bez výběru, u stejného playlistu zůstane dosavadní.
+     * [noGroups] = kategorie se na TV nezobrazují, platí jen s výběrem.
      */
-    private suspend fun load(playlistInput: String, epgInput: String, hide: Set<String>? = null): String? {
+    private suspend fun load(playlistInput: String, epgInput: String, hide: Set<String>? = null, noGroups: Boolean = false): String? {
         if (loading) return text(R.string.error_busy)
         val url = withScheme(playlistInput)
         loading = true
@@ -396,7 +425,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             playlistChecked = System.currentTimeMillis()
             val off = hide ?: if (url == playlistUrl) hiddenGroups() else emptySet()
-            prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).putStringSet("hidden", off).apply()
+            flat = if (hide != null) noGroups else flat && url == playlistUrl
+            prefs.edit().putString("playlist", url).putString("epg", withScheme(epgInput)).putStringSet("hidden", off)
+                .putBoolean("flat", flat).apply()
             useChannels(withContext(Dispatchers.Default) { shown(full) })
             if (!prefs.getBoolean("helpSeen", false)) openHelp()        // poprvé hned po zadání adres
             updateGuide()
@@ -404,7 +435,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             epgLoaded = true        // i po prvním zadání adres se pak EPG obnovuje samo
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            playlistError = text(R.string.error_playlist, e.message ?: e.javaClass.simpleName)
+            playlistError = text(R.string.error_playlist, reason(e, url))
             openSetup()
         } finally {
             loading = false
@@ -417,14 +448,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return if (a.isEmpty() || "://" in a) a else "http://$a"
     }
 
-    /** Záložní zadání ovladačem. */
+    /** Skrytá adresa se neukáže ani v chybě, síťové chyby obsahují jméno serveru. */
+    private fun reason(e: Exception, url: String, secret: Boolean = isHidden(url)): String {
+        val said = e.message ?: e.javaClass.simpleName
+        val host = url.substringAfter("://").substringBefore('/').substringBefore(':')
+        return if (secret && host.isNotEmpty()) said.replace(url, "…").replace(host, "…") else said
+    }
+
+    /** Záložní zadání ovladačem. Prázdné pole nechá skrytý playlist, jak je. */
     fun submit(playlist: String, epg: String) {
-        if (playlist.isNotBlank()) viewModelScope.launch { load(playlist, epg) }
+        val url = playlist.ifBlank { hiddenUrl }
+        if (url.isNotBlank()) viewModelScope.launch { load(url, epg) }
     }
 
     private fun fetchPlaylist(url: String): Playlist {
         val tmp = File(playlistFile.path + ".tmp")
-        download(url, tmp)
+        download(withoutHide(url), tmp)
         val list = readPlaylist(tmp)
         if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
         tmp.renameTo(playlistFile)
@@ -432,18 +471,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Formulář v telefonu: načte zadaný playlist a vrátí jeho kategorie. Na TV se nic nezmění, dokud se neuloží. */
-    @Synchronized private fun prepare(address: String): List<Category> {
+    @Synchronized private fun prepare(address: String): Choice {
         val url = withScheme(address)
         draft = null
         try {
-            download(url, draftFile)
+            download(withoutHide(url), draftFile)
             val list = readPlaylist(draftFile)
             if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
             draft = url to list
             val off = if (url == playlistUrl) hiddenGroups() else emptySet()
-            return list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
+            val groups = list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
+            return Choice(groups, flat && url == playlistUrl)
         } catch (e: Exception) {
-            throw IOException(text(R.string.error_playlist, e.message ?: e.javaClass.simpleName))
+            throw IOException(text(R.string.error_playlist, reason(e, url)))
         }
     }
 
@@ -548,7 +588,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                epgStatus = text(R.string.error_epg, e.message ?: e.javaClass.simpleName)
+                // EPG ze skrytého playlistu je taky skryté
+                epgStatus = text(R.string.error_epg, reason(e, url, epgUrl.isEmpty() && hiddenUrl.isNotEmpty()))
             }
         }
     }
@@ -615,7 +656,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             song = ""
         }
         current = index
-        activeGroup = if (index in indexesOf(group)) group else ch.group
+        val own = home(group)
+        activeGroup = if (index in indexesOf(own)) own else home(ch.group)
         if (ch.group !in locks)         // po návratu do aplikace se zamčený kanál nespustí
             prefs.edit().putString("lastUri", ch.uri).putString("lastGroup", activeGroup).apply()
         archive = null
@@ -631,7 +673,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else {
             archive = null
             current = -1
-            showGroup(groups().first())
+            showGroup(if (flat) channels.first().group else groups().first())
             listOpen = true
         }
     }
@@ -881,9 +923,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 text = { text(it) },
                 code = { setupCode },
                 newCode = ::newCode,
-                saved = { playlistUrl to epgUrl },
+                saved = { playlistUrl.takeIf { !isHidden(it) }.orEmpty() to epgUrl },
+                hidden = { hiddenUrl },
                 prepare = ::prepare,
-                submit = { p, e, hide -> runBlocking(Dispatchers.Main) { load(p, e, hide) } }
+                submit = { p, e, hide, flat -> runBlocking(Dispatchers.Main) { load(p, e, hide, flat) } }
             )
             server = s
             setupAddress = localIp()?.let { "http://$it:${s.port}" }
@@ -969,10 +1012,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun indexesOf(group: String): List<Int> =
         if (group == FAVORITES) channels.indices.filter { channels[it].uri in favorites && !locked(it) }
+        else if (flat && group == ALL) channels.indices.filter { !locked(it) }
         else channels.indices.filter { channels[it].group == group }
 
     private fun groups(): List<String> =
-        (if (indexesOf(FAVORITES).isEmpty()) emptyList() else listOf(FAVORITES)) + channels.map { it.group }.distinct()
+        (if (indexesOf(FAVORITES).isEmpty()) emptyList() else listOf(FAVORITES)) +
+            if (flat) listOf(ALL) else channels.map { it.group }.distinct()
+
+    /** Kategorie, ve které se přepíná a listuje: bez zobrazených kategorií jen oblíbené nebo všechno. */
+    private fun home(group: String): String = if (flat && group != FAVORITES) ALL else group
 
     private fun showGroup(group: String) {
         closePin()
@@ -1005,7 +1053,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val uri = channels[index].uri
         favorites = if (uri in favorites) favorites - uri else favorites + uri
         prefs.edit().putStringSet("favorites", favorites).apply()
-        val own = (channels.getOrNull(current) ?: channels[index]).group
+        val own = home((channels.getOrNull(current) ?: channels[index]).group)
         if (current !in indexesOf(activeGroup)) activeGroup = own
         if (listGroup == FAVORITES) {
             listItems = indexesOf(FAVORITES)
@@ -1083,7 +1131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         unlocked = unlocked + pin
         val target = pinTarget
-        showGroup(listGroup)
+        showGroup(home(listGroup))
         if (target >= 0) {
             listOpen = false
             play(target, listGroup)

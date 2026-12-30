@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">myTV</string>
     <string name="favorites">Favorites</string>
+    <string name="all_channels">All channels</string>
     <string name="other_group">Other</string>
     <string name="loading_channels">Loading channels…</string>
     <string name="press_back_again">Press Back again to exit</string>
@@ -28,8 +29,10 @@
     <string name="setup_open">Or open in a browser</string>
     <string name="setup_enter_code">and enter the code</string>
     <string name="setup_manual">Enter with the remote</string>
+    <string name="setup_reload">Update</string>
     <string name="loading_playlist">Loading playlist…</string>
     <string name="playlist_label">Playlist (M3U)</string>
+    <string name="playlist_set">Playlist is set</string>
     <string name="epg_label">EPG (XMLTV), optional</string>
     <string name="save">Save and start</string>
     <string name="error_playlist">The playlist could not be loaded (%1$s)</string>
@@ -49,6 +52,8 @@
     <string name="form_all_on">Turn all on</string>
     <string name="form_all_off">Turn all off</string>
     <string name="form_none">Keep at least one category on.</string>
+    <string name="form_flat">Do not show categories</string>
+    <string name="form_flat_hint">One list of channels on the TV</string>
     <string name="form_done">Done</string>
     <string name="form_done_text">The channels are now playing on the TV. You can close this page.</string>
     <string name="form_done_epg">The EPG is downloading in the background.</string>

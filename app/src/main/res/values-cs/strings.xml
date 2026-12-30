@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="favorites">Oblíbené</string>
+    <string name="all_channels">Všechny kanály</string>
     <string name="other_group">Ostatní</string>
     <string name="loading_channels">Načítám kanály…</string>
     <string name="press_back_again">Dalším stisknutím Zpět aplikaci ukončíte</string>
@@ -27,8 +28,10 @@
     <string name="setup_open">Nebo otevřete v prohlížeči</string>
     <string name="setup_enter_code">a zadejte kód</string>
     <string name="setup_manual">Zadat ovladačem</string>
+    <string name="setup_reload">Aktualizovat</string>
     <string name="loading_playlist">Načítám playlist…</string>
     <string name="playlist_label">Playlist (M3U)</string>
+    <string name="playlist_set">Playlist je nastavený</string>
     <string name="epg_label">EPG (XMLTV), nepovinné</string>
     <string name="save">Uložit a spustit</string>
     <string name="error_playlist">Playlist se nepodařilo načíst (%1$s)</string>
@@ -48,6 +51,8 @@
     <string name="form_all_on">Zapnout všechny</string>
     <string name="form_all_off">Vypnout všechny</string>
     <string name="form_none">Nechte zapnutou aspoň jednu kategorii.</string>
+    <string name="form_flat">Nezobrazovat kategorie</string>
+    <string name="form_flat_hint">Na TV bude jeden seznam kanálů</string>
     <string name="form_done">Hotovo</string>
     <string name="form_done_text">Kanály se spustily na TV. Stránku můžete zavřít.</string>
     <string name="form_done_epg">EPG se stahuje na pozadí.</string>

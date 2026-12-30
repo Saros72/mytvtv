@@ -54,6 +54,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.ExoPlayer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -342,7 +343,7 @@ private fun channelsName(count: Int): String? = when (count) {
 }
 
 @Composable
-fun StreamInfoPanel(player: Player, meter: VideoMeter, size: IntArray, modifier: Modifier) {
+fun StreamInfoPanel(player: ExoPlayer, meter: VideoMeter, size: IntArray, modifier: Modifier) {
     val rows = streamRows(player, meter.read(), stringResource(R.string.stream_direct))
     size[0] = maxOf(size[0], rows.size)
     Column(modifier = modifier.width(440.dp).panel().padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -360,14 +361,9 @@ fun StreamInfoPanel(player: Player, meter: VideoMeter, size: IntArray, modifier:
 }
 
 /** [measured] = změřený datový tok a snímky, null = ještě se měří. Datový tok uvedený ve streamu bývá i se zvukem nebo chybí. */
-private fun streamRows(player: Player, measured: Pair<Int, Int>?, direct: String): List<Pair<Int, String>> {
-    var video: Format? = null
-    var audio: Format? = null
-    for (g in player.currentTracks.groups) for (i in 0 until g.length) {
-        if (!g.isTrackSelected(i)) continue
-        if (g.type == C.TRACK_TYPE_VIDEO) video = g.getTrackFormat(i)
-        if (g.type == C.TRACK_TYPE_AUDIO) audio = g.getTrackFormat(i)
-    }
+private fun streamRows(player: ExoPlayer, measured: Pair<Int, Int>?, direct: String): List<Pair<Int, String>> {
+    val video = playing(player, C.TRACK_TYPE_VIDEO, player.videoFormat)
+    val audio = playing(player, C.TRACK_TYPE_AUDIO, player.audioFormat)
     if (video == null && audio == null) return emptyList()
     val rows = ArrayList<Pair<Int, String>>()
     rows += R.string.stream_type to when (player.currentMediaItem?.localConfiguration?.mimeType) {
@@ -391,6 +387,13 @@ private fun streamRows(player: Player, measured: Pair<Int, Int>?, direct: String
         bitrate(if (f.averageBitrate > 0) f.averageBitrate else f.peakBitrate)?.let { rows += R.string.audio_bitrate to it }
     }
     return rows
+}
+
+/** U adaptivního streamu je vybraných kvalit víc, platí ta, která právě hraje ([now]). */
+private fun playing(player: Player, type: Int, now: Format?): Format? {
+    val selected = player.currentTracks.groups.filter { it.type == type }
+        .flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.map { g.getTrackFormat(it) } }
+    return if (selected.size > 1) now ?: selected.last() else selected.firstOrNull()
 }
 
 private fun codecName(mime: String?): String? = when (mime) {

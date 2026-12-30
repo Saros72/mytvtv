@@ -105,6 +105,13 @@ fun numbersOf(channels: List<Channel>): List<Int> {
     }
 }
 
+private val HIDE = Regex("([?&])hide=true(&|$)")
+
+/** S hide=true v adrese playlistu se adresa v nastavení neukazuje. Serveru se parametr neposílá. */
+fun isHidden(url: String): Boolean = HIDE.containsMatchIn(url)
+
+fun withoutHide(url: String): String = url.replace(HIDE) { if (it.groupValues[2] == "&") it.groupValues[1] else "" }
+
 /** Kód kanálu zamyká celou jeho kategorii: kategorie -> PIN. */
 fun locksOf(channels: List<Channel>): Map<String, String> = buildMap {
     for (ch in channels) if (ch.pin != null) putIfAbsent(ch.group, ch.pin)

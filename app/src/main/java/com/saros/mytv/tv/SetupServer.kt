@@ -24,6 +24,9 @@ fun localIp(): String? = try {
 /** Kategorie z playlistu, [on] = zobrazuje se na TV. */
 class Category(val name: String, val channels: Int, val on: Boolean)
 
+/** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat. */
+class Choice(val groups: List<Category>, val flat: Boolean)
+
 /**
  * Formulář pro telefon v místní síti. Běží jen při otevřeném nastavení.
  * Nejdřív načte playlist, potom nabídne jeho kategorie a teprve pak se uloží.
@@ -34,13 +37,14 @@ class SetupServer(
     private val code: () -> String,
     private val newCode: () -> Unit,
     private val saved: () -> Pair<String, String>,
-    private val prepare: (playlist: String) -> List<Category>,                      // chyba = výjimka s textem
-    private val submit: (playlist: String, epg: String, hide: Set<String>) -> String?   // vrací chybu, null = v pořádku
+    private val hidden: () -> String,           // uložená adresa, která se nesmí ukázat, jinak prázdné
+    private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
+    private val submit: (playlist: String, epg: String, hide: Set<String>, flat: Boolean) -> String?    // vrací chybu, null = v pořádku
 ) {
     private val socket = try { ServerSocket(8585) } catch (e: Exception) { ServerSocket(0) }
     val port: Int get() = socket.localPort
     private val wrong = AtomicInteger()
-    @Volatile private var loaded: Pair<String, List<Category>>? = null      // adresa a její kategorie
+    @Volatile private var loaded: Pair<String, Choice>? = null      // adresa a její kategorie
 
     init {
         thread(isDaemon = true) {
@@ -91,46 +95,50 @@ class SetupServer(
             if (wrong.incrementAndGet() % 5 == 0) newCode()      // proti zkoušení kódů
             return form(p, e, "", text(R.string.form_bad_code))
         }
-        if (p.isEmpty()) return form(p, e, code(), text(R.string.form_no_playlist))
-        var groups = loaded?.takeIf { it.first == p && f["n"] == it.second.size.toString() }?.second
-        if (groups == null) {
-            groups = try { prepare(p) } catch (x: Exception) { return form(p, e, code(), x.message) }
-            loaded = p to groups
-            if (groups.size > 1) return form(p, e, code(), null, groups)      // jedna kategorie: není co vybírat
+        val url = p.ifEmpty { hidden() }        // prázdné pole = skrytý playlist zůstává; do stránky se vypisuje jen p
+        if (url.isEmpty()) return form(p, e, code(), text(R.string.form_no_playlist))
+        var choice = loaded?.takeIf { it.first == url && f["n"] == it.second.groups.size.toString() }?.second
+        if (choice == null) {
+            choice = try { prepare(url) } catch (x: Exception) { return form(p, e, code(), x.message) }
+            loaded = url to choice
+            if (choice.groups.size > 1) return form(p, e, code(), null, choice)      // jedna kategorie: není co vybírat
         } else {
-            groups = groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }
-            if (groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), groups)
+            choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }, "flat" in f)
+            if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
         }
-        val error = submit(p, e, if (groups.size > 1) groups.filter { !it.on }.map { it.name }.toSet() else emptySet())
+        val many = choice.groups.size > 1
+        val off = if (many) choice.groups.filter { !it.on }.map { it.name }.toSet() else emptySet()
+        val error = submit(url, e, off, many && choice.flat)
         return if (error != null) form(p, e, code(), error)
         else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
             if (e.isEmpty()) "" else "<p>${text(R.string.form_done_epg)}</p>")
     }
 
-    private fun form(playlist: String, epg: String, k: String, error: String?, groups: List<Category>? = null) = page(
+    private fun form(playlist: String, epg: String, k: String, error: String?, choice: Choice? = null) = page(
         """
         <h1>${text(R.string.form_title)}</h1>
         ${if (error != null) "<p class=e>${esc(error)}</p>" else ""}
         <form method=post action="/" onsubmit="b.disabled=true;b.textContent='${text(R.string.form_saving)}'">
-        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(playlist)}"></label>
+        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (hidden().isEmpty()) "http://…" else text(R.string.playlist_set)}" value="${esc(playlist)}"></label>
         <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(epg)}"></label>
-        ${if (groups != null) categories(k, groups) else """
+        ${if (choice != null) categories(k, choice) else """
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
         <button id=b>${text(R.string.form_load)}</button>"""}
         </form>
         """.trimIndent()
     )
 
-    private fun categories(k: String, groups: List<Category>) = """
-        <input type=hidden name=k value="${esc(k)}"><input type=hidden name=n value=${groups.size}>
+    private fun categories(k: String, choice: Choice) = """
+        <input type=hidden name=k value="${esc(k)}"><input type=hidden name=n value=${choice.groups.size}>
+        <div class="l o"><label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
         <div class=h><b>${text(R.string.form_categories)}</b><a id=a></a></div>
-        <div class=l>""" + groups.withIndex().joinToString("") { (i, g) ->
+        <div class="l c">""" + choice.groups.withIndex().joinToString("") { (i, g) ->
             "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" +
                 "<input type=checkbox name=g value=$i${if (g.on) " checked" else ""}></label>"
         } + """</div>
         <div class=s><button id=b>${text(R.string.save)}</button></div>
         <script>
-        const c=[...document.querySelectorAll('.g input')],a=document.getElementById('a'),all=()=>c.every(x=>x.checked);
+        const c=[...document.querySelectorAll('.c input')],a=document.getElementById('a'),all=()=>c.every(x=>x.checked);
         const t=()=>a.textContent=all()?'${text(R.string.form_all_off)}':'${text(R.string.form_all_on)}';
         a.onclick=()=>{const v=!all();c.forEach(x=>x.checked=v);t()};c.forEach(x=>x.onchange=t);t()
         </script>"""
@@ -146,7 +154,7 @@ class SetupServer(
         .h{display:flex;justify-content:space-between;align-items:center;margin:28px 0 10px}.h b{font-size:18px}
         .h a{color:#02d9c5;padding:8px 0;cursor:pointer}.l{border:1px solid #2a3a52;border-radius:10px;background:#1e2530}
         .g{display:flex;justify-content:space-between;align-items:center;margin:0;padding:13px 14px;color:#fff}
-        .g+.g{border-top:1px solid #2a3a52}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}
+        .g+.g{border-top:1px solid #2a3a52}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}.g .n{display:block;margin:3px 0 0}.o{margin-top:28px}
         .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:#02d9c5}
         .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:#141922}
         button:disabled{opacity:.6}.e{padding:12px;border-radius:10px;background:#4a1f25;color:#fff}

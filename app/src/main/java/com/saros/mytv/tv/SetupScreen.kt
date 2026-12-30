@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -52,24 +53,34 @@ fun SetupScreen(vm: MainViewModel) {
     var manual by remember { mutableStateOf(false) }
     BackHandler(enabled = manual) { manual = false }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xF2141922))
-            .padding(horizontal = 48.dp, vertical = 27.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (manual) Arrangement.Top else Arrangement.Center
-    ) {
-        if (manual) ManualForm(vm) else PhoneGuide(vm, onManual = { manual = true })
-        val error = vm.playlistError
-        Text(
-            if (vm.loading) stringResource(R.string.loading_playlist) else error ?: vm.epgStatus ?: " ",
-            color = if (error != null && !vm.loading) ErrorRed else Color.White.copy(alpha = 0.65f),
-            fontSize = 16.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 14.dp)
-        )
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xF2141922))) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 48.dp, top = 27.dp, end = 48.dp, bottom = 52.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (manual) Arrangement.Top else Arrangement.Center
+        ) {
+            if (manual) ManualForm(vm) else PhoneGuide(vm, onManual = { manual = true })
+            val error = vm.playlistError
+            val busy = vm.loading || vm.reloading
+            Text(
+                if (busy) stringResource(R.string.loading_playlist) else error ?: vm.epgStatus ?: " ",
+                color = if (error != null && !busy) ErrorRed else Color.White.copy(alpha = 0.65f),
+                fontSize = 16.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+        if (!manual) Author(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
     }
+}
+
+@Composable
+private fun Author(modifier: Modifier) {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    Text("myTV $version  ·  Petr Sárka", color = Color.White.copy(alpha = 0.45f), fontSize = 14.sp, modifier = modifier)
 }
 
 /** Dvě stejně velké karty vedle sebe: QR kód a adresa s kódem. */
@@ -86,10 +97,10 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
         color = Color.White.copy(alpha = 0.65f), fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp)
     )
     if (address != null) Row(
-        modifier = Modifier.padding(top = 22.dp),
+        modifier = Modifier.padding(top = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp)
     ) {
-        Card(stringResource(R.string.setup_scan)) { QrCode("$address/?k=${vm.setupCode}") }
+        Card(stringResource(R.string.setup_scan)) { QrCode("$address/?k=${vm.setupCode}", 152.dp) }
         Card(stringResource(R.string.setup_open)) {
             Text(address, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(stringResource(R.string.setup_enter_code), color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp,
@@ -97,17 +108,21 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
             Text(vm.setupCode, color = Teal, fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         }
     }
-    TvButton(stringResource(R.string.setup_manual), Modifier.padding(top = 22.dp).focusRequester(focus), onManual)
+    Row(modifier = Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        TvButton(stringResource(R.string.setup_manual), Modifier.focusRequester(focus), onManual)
+        // poprvé ještě není co aktualizovat
+        if (vm.channels.isNotEmpty()) TvButton(stringResource(R.string.setup_reload)) { vm.reload() }
+    }
 }
 
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
-            .size(width = 360.dp, height = 290.dp)
+            .size(width = 360.dp, height = 262.dp)
             .background(CardBg, RoundedCornerShape(16.dp))
             .border(1.dp, CardActive, RoundedCornerShape(16.dp))
-            .padding(18.dp),
+            .padding(start = 18.dp, top = 17.dp, end = 18.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(title, color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp)
@@ -120,7 +135,7 @@ private fun Card(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun QrCode(content: String, side: Dp = 180.dp) {
+fun QrCode(content: String, side: Dp) {
     val matrix = remember(content) {
         QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
     }
@@ -138,12 +153,14 @@ fun QrCode(content: String, side: Dp = 180.dp) {
 /** Pole jsou nahoře, spodek zakrývá klávesnice TV. */
 @Composable
 private fun ManualForm(vm: MainViewModel) {
-    var playlist by remember { mutableStateOf(vm.playlistUrl) }
+    val hidden = vm.hiddenUrl.isNotEmpty()
+    var playlist by remember { mutableStateOf(if (hidden) "" else vm.playlistUrl) }
     var epg by remember { mutableStateOf(vm.epgUrl) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    UrlField(stringResource(R.string.playlist_label), playlist, ImeAction.Next, Modifier.focusRequester(focus), {}) { playlist = it }
+    val label = if (hidden && playlist.isEmpty()) R.string.playlist_set else R.string.playlist_label
+    UrlField(stringResource(label), playlist, ImeAction.Next, Modifier.focusRequester(focus), {}) { playlist = it }
     UrlField(stringResource(R.string.epg_label), epg, ImeAction.Done, Modifier, { vm.submit(playlist, epg) }) { epg = it }
     TvButton(stringResource(R.string.save), Modifier.padding(top = 14.dp)) { vm.submit(playlist, epg) }
 }

@@ -34,7 +34,7 @@ private val BLUE = Look(
     topBar = Color(0xCC46547F),
     cardBg = Color(0xD9263052),
     cardActive = Color(0xCC46547F),
-    cardSelected = Color(0xFF45568C)
+    cardSelected = Color(0xFF3D4D80)
 )
 
 /** Modrý vzhled, vybírá se na stránce v telefonu. */

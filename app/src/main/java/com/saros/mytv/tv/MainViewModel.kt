@@ -85,8 +85,8 @@ enum class Tool(val key: Int) {
     CLOCK(KeyEvent.KEYCODE_PROG_RED),
     TRACKS(KeyEvent.KEYCODE_PROG_GREEN),
     STREAM_INFO(KeyEvent.KEYCODE_PROG_YELLOW),
-    LOOK(-1),           // bez tlačítka
     SETTINGS(KeyEvent.KEYCODE_PROG_BLUE),
+    LOOK(-1),           // bez tlačítka
     HELP(-1)
 }
 
@@ -1464,12 +1464,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 toolsOpen = tool == Tool.LOOK       // vzhled jde přepínat tam a zpátky
                 useTool(tool)
             }
-            streamInfoOpen -> streamInfoOpen = false
             tracksOpen -> selectTrack()
             failed -> if (archive == null) play(current) else connect()
             archive != null -> togglePause()
             else -> {
                 hideInfo()
+                streamInfoOpen = false
                 showGroup(activeGroup)
                 listOpen = true
             }

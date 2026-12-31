@@ -5,6 +5,11 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 data class Channel(
     val title: String,
@@ -117,15 +122,20 @@ fun locksOf(channels: List<Channel>): Map<String, String> = buildMap {
     for (ch in channels) if (ch.pin != null) putIfAbsent(ch.group, ch.pin)
 }
 
-private val CATCHUP = Regex("""\$?\{(\w+)\}""")
+private val CATCHUP = Regex("""\$?\{(\w+)(?::([\w/+-]+))?\}""")
+private val LOCAL = DateTimeFormatter.ofPattern("yyyy-MM-dd:HH-mm")
 
 /** Adresa záznamu: do catchup-source doplní časy pořadu. Zdroj bez adresy se připojí za adresu kanálu. */
 fun catchupUrl(channel: Channel, p: Programme, now: Long): String {
     val source = channel.catchupSource.orEmpty().replace(CATCHUP) {
-        when (it.groupValues[1]) {
+        val arg = it.groupValues[2]
+        when (if (arg.isEmpty()) it.groupValues[1] else it.groupValues[1] + ":") {
             "utc", "start" -> p.start
             "utcend", "end" -> p.end
             "duration" -> p.end - p.start
+            // zápis z Kodi, {duration:60} = v minutách, nahoru, aby nechyběl konec
+            "duration:" -> arg.toLongOrNull()?.takeIf { n -> n > 0 }?.let { n -> (p.end - p.start + n - 1) / n } ?: it.value
+            "local:" -> LOCAL.format(Instant.ofEpochSecond(p.start).atZone(zoneOf(arg)))        // Xtream, v pásmu serveru
             "offset" -> now - p.start
             "lutc", "now", "timestamp" -> now
             else -> it.value
@@ -133,6 +143,8 @@ fun catchupUrl(channel: Channel, p: Programme, now: Long): String {
     }
     return if ("://" in source) source else channel.uri + source
 }
+
+private fun zoneOf(name: String): ZoneId = try { ZoneId.of(name) } catch (e: DateTimeException) { ZoneOffset.UTC }
 
 /** Název je za první čárkou mimo uvozovky. */
 private fun titleOf(line: String): String {

@@ -21,18 +21,27 @@ fun localIp(): String? = try {
     null
 }
 
-/** Kategorie z playlistu, [on] = zobrazuje se na TV. */
-class Category(val name: String, val channels: Int, val on: Boolean)
+private const val LOCK = "<svg viewBox='0 0 24 24'><rect x=5 y=11 width=14 height=9 rx=2 /><path d='M8 11V8a4 4 0 0 1 8 0v3'/></svg>"
+
+/** Kategorie z playlistu, [on] = zobrazuje se na TV, [pin] = je zamčená, jen pro informaci. */
+class Category(val name: String, val channels: Int, val on: Boolean, val pin: Boolean = false)
 
 /** Co se na stránce vybírá: [flat] = kategorie na TV nezobrazovat. */
 class Choice(val groups: List<Category>, val flat: Boolean) {
     val off: Set<String> get() = groups.filter { !it.on }.map { it.name }.toSet()
 }
 
+/** Vyplněná pole formuláře. [xtream] = přihlášení k účtu místo adresy playlistu. */
+class Fields(
+    val xtream: Boolean = false,
+    val playlist: String = "", val epg: String = "",
+    val server: String = "", val user: String = "", val password: String = ""
+)
+
 /**
  * Formulář pro telefon v místní síti. Běží jen při otevřeném nastavení.
  * Nejdřív načte playlist, potom nabídne jeho kategorie a teprve pak se uloží.
- * Bez kódu z TV nejde nic uložit a stránka neukáže ani uložené adresy.
+ * Bez kódu z TV nejde nic uložit a stránka neukáže ani uložené adresy. Uložené heslo k účtu neukáže nikdy.
  */
 class SetupServer(
     private val text: (Int) -> String,         // texty v jazyce TV
@@ -40,6 +49,7 @@ class SetupServer(
     private val newCode: () -> Unit,
     private val saved: () -> Pair<String, String>,
     private val hidden: () -> String,           // uložená adresa, která se nesmí ukázat, jinak prázdné
+    private val account: () -> Xtream?,         // uložený účet
     private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
     private val submit: (playlist: String, epg: String, choice: Choice) -> String?      // vrací chybu, null = v pořádku
 ) {
@@ -83,45 +93,67 @@ class SetupServer(
             }
             else -> {
                 val k = parse(request[1].substringAfter('?', "")).toMap()["k"].orEmpty()
-                val (p, e) = if (k == code()) saved() else "" to ""
-                respond(client, "200 OK", form(p, e, if (k == code()) k else "", null))
+                respond(client, "200 OK", if (k == code()) form(savedFields(), k, null) else form(Fields(), "", null))
             }
         }
     }
 
+    private fun savedFields(): Fields {
+        account()?.let { return Fields(xtream = true, server = it.server, user = it.user) }
+        val (playlist, epg) = saved()
+        return Fields(playlist = playlist, epg = epg)
+    }
+
+    /** Adresa z vyplněných polí, prázdná = něco chybí. Prázdné heslo a skrytý playlist zůstávají, jak jsou uložené. */
+    private fun addressOf(f: Fields): String {
+        if (!f.xtream) return f.playlist.ifEmpty { hidden() }
+        val server = Xtream.serverOf(f.server)
+        val password = f.password.ifEmpty { account()?.takeIf { it.server == server && it.user == f.user }?.password.orEmpty() }
+        return if (server.isEmpty() || f.user.isEmpty() || password.isEmpty()) "" else Xtream(server, f.user, password).address
+    }
+
     /** [checked] = pořadí zaškrtnutých kategorií. */
     private fun save(f: Map<String, String>, checked: Set<Int>): String {
-        val p = f["playlist"].orEmpty().trim()
-        val e = f["epg"].orEmpty().trim()
+        fun field(name: String) = f[name].orEmpty().trim()
+        val filled = Fields(f["t"] == "x", field("playlist"), field("epg"), field("server"), field("user"), field("password"))
         if (f["k"].orEmpty().trim() != code()) {
             if (wrong.incrementAndGet() % 5 == 0) newCode()      // proti zkoušení kódů
-            return form(p, e, "", text(R.string.form_bad_code))
+            return form(filled, "", text(R.string.form_bad_code))
         }
-        val url = p.ifEmpty { hidden() }        // prázdné pole = skrytý playlist zůstává; do stránky se vypisuje jen p
-        if (url.isEmpty()) return form(p, e, code(), text(R.string.form_no_playlist))
+        val url = addressOf(filled)         // do stránky se vypisují jen vyplněná pole
+        if (url.isEmpty()) return form(filled, code(), text(if (filled.xtream) R.string.form_no_account else R.string.form_no_playlist))
         var choice = loaded?.takeIf { it.first == url && f["n"] == it.second.groups.size.toString() }?.second
         if (choice == null) {
-            choice = try { prepare(url) } catch (x: Exception) { return form(p, e, code(), x.message) }
+            choice = try { prepare(url) } catch (x: Exception) { return form(filled, code(), x.message) }
             loaded = url to choice
-            if (choice.groups.size > 1) return form(p, e, code(), null, choice)
+            if (choice.groups.size > 1) return form(filled, code(), null, choice)
             choice = Choice(choice.groups.map { Category(it.name, it.channels, true) }, false)      // jedna kategorie: není co vybírat
         } else {
             choice = Choice(choice.groups.mapIndexed { i, g -> Category(g.name, g.channels, i in checked) }, "flat" in f)
-            if (choice.groups.none { it.on }) return form(p, e, code(), text(R.string.form_none), choice)
+            if (choice.groups.none { it.on }) return form(filled, code(), text(R.string.form_none), choice)
         }
-        val error = submit(url, e, choice)
-        return if (error != null) form(p, e, code(), error)
+        val epg = if (filled.xtream) "" else filled.epg         // EPG účtu se najde samo
+        val error = submit(url, epg, choice)
+        return if (error != null) form(filled, code(), error)
         else page("<h1>${text(R.string.form_done)}</h1><p>${text(R.string.form_done_text)}</p>" +
-            if (e.isEmpty()) "" else "<p>${text(R.string.form_done_epg)}</p>")
+            if (epg.isEmpty() && !filled.xtream) "" else "<p>${text(R.string.form_done_epg)}</p>")
     }
 
-    private fun form(playlist: String, epg: String, k: String, error: String?, choice: Choice? = null) = page(
+    private fun form(f: Fields, k: String, error: String?, choice: Choice? = null) = page(
         """
         <h1>${text(R.string.form_title)}</h1>
         ${if (error != null) "<p class=e>${esc(error)}</p>" else ""}
         <form method=post action="/" onsubmit="b.disabled=true;b.textContent='${text(R.string.form_saving)}'">
-        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (hidden().isEmpty()) "http://…" else text(R.string.playlist_set)}" value="${esc(playlist)}"></label>
-        <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(epg)}"></label>
+        <input type=radio name=t value=m id=tm${if (f.xtream) "" else " checked"}><input type=radio name=t value=x id=tx${if (f.xtream) " checked" else ""}>
+        <div class=t><label for=tm>${text(R.string.form_m3u)}</label><label for=tx>Xtream</label></div>
+        <div class=m>
+        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (hidden().isEmpty()) "http://…" else text(R.string.playlist_set)}" value="${esc(f.playlist)}"></label>
+        <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.epg)}"></label>
+        </div><div class=x>
+        <label>${text(R.string.form_server)}<input name=server inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.server)}"></label>
+        <label>${text(R.string.form_user)}<input name=user autocapitalize=off autocorrect=off spellcheck=false autocomplete=off value="${esc(f.user)}"></label>
+        <label>${text(R.string.form_password)}<input name=password autocapitalize=off autocorrect=off spellcheck=false autocomplete=off placeholder="${if (account() == null) "" else text(R.string.form_password_set)}" value="${esc(f.password)}"></label>
+        </div>
         ${if (choice != null) categories(k, choice) else """
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
         <button id=b>${text(R.string.form_load)}</button>"""}
@@ -134,7 +166,7 @@ class SetupServer(
         <div class="l o"><label class=g><span>${text(R.string.form_flat)}<small class=n>${text(R.string.form_flat_hint)}</small></span><input type=checkbox name=flat value=1${if (choice.flat) " checked" else ""}></label></div>
         <div class=h><b>${text(R.string.form_categories)}</b><a id=a></a></div>
         <div class="l c">""" + choice.groups.withIndex().joinToString("") { (i, g) ->
-            "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" +
+            "<label class=g><span>${esc(g.name.ifEmpty { text(R.string.other_group) })}<small>${g.channels}</small></span>" + (if (g.pin) LOCK else "") +
                 "<input type=checkbox name=g value=$i${if (g.on) " checked" else ""}></label>"
         } + """</div>
         <div class=s><button id=b>${text(R.string.save)}</button></div>
@@ -157,6 +189,10 @@ class SetupServer(
         .g{display:flex;justify-content:space-between;align-items:center;margin:0;padding:13px 14px;color:#fff}
         .g+.g{border-top:1px solid var(--l)}.g span{overflow-wrap:anywhere}.g small{color:#8b95a3;margin-left:10px;font-size:14px}.g .n{display:block;margin:3px 0 0}.o{margin-top:28px}
         .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:var(--a)}
+        .g svg{flex:none;width:20px;height:20px;margin-left:auto;fill:none;stroke:#8b95a3;stroke-width:2}
+        .t{display:flex;margin:0 0 22px;border:1px solid var(--l);border-radius:10px;overflow:hidden}.t label{flex:1;margin:0;padding:12px;text-align:center;color:#8b95a3}
+        #tm,#tx,.m,.x{display:none}#tm:checked~.m,#tx:checked~.x{display:block}
+        #tm:checked~.t [for=tm],#tx:checked~.t [for=tx]{background:var(--l);color:#fff;font-weight:700}
         .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:var(--b)}
         button:disabled{opacity:.6}.e{padding:12px;border-radius:10px;background:#4a1f25;color:#fff}
         </style>

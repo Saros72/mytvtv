@@ -122,7 +122,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val playlistUrl: String get() = prefs.getString("playlist", null) ?: ""
     val epgUrl: String get() = prefs.getString("epg", null) ?: ""
-    val hiddenUrl: String get() = playlistUrl.takeIf { isHidden(it) } ?: ""     // adresa s hide=true, nikde se neukáže
+    private val account: Xtream? get() = Xtream.of(playlistUrl)
+    // adresa s hide=true nebo účet Xtream, nikde se neukáže
+    val hiddenUrl: String get() = playlistUrl.takeIf { isHidden(it) || account != null } ?: ""
     private var flat by mutableStateOf(prefs.getBoolean("flat", false))         // nezobrazovat kategorie
 
     // přehrávání
@@ -452,7 +454,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Skrytá adresa se neukáže ani v chybě, síťové chyby obsahují jméno serveru. */
     private fun reason(e: Exception, url: String, secret: Boolean = isHidden(url)): String {
-        val said = e.message ?: e.javaClass.simpleName
+        val said = withoutLogin(e.message ?: e.javaClass.simpleName)
         val host = url.substringAfter("://").substringBefore('/').substringBefore(':')
         return if (secret && host.isNotEmpty()) said.replace(url, "…").replace(host, "…") else said
     }
@@ -463,9 +465,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (url.isNotBlank()) viewModelScope.launch { load(url, epg) }
     }
 
+    private fun fetch(url: String, target: File) {
+        val account = Xtream.of(url)
+        if (account != null) account.load(target) { text(it) } else download(withoutHide(url), target)
+    }
+
     private fun fetchPlaylist(url: String): Playlist {
         val tmp = File(playlistFile.path + ".tmp")
-        download(withoutHide(url), tmp)
+        fetch(url, tmp)
         val list = readPlaylist(tmp)
         if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
         tmp.renameTo(playlistFile)
@@ -477,12 +484,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val url = withScheme(address)
         draft = null
         try {
-            download(withoutHide(url), draftFile)
+            fetch(url, draftFile)
             val list = readPlaylist(draftFile)
             if (list.channels.isEmpty()) throw IOException(text(R.string.error_no_channels))
             draft = url to list
             val off = if (url == playlistUrl) hiddenGroups() else emptySet()
-            val groups = list.channels.groupingBy { it.group }.eachCount().map { (group, n) -> Category(group, n, group !in off) }
+            val pins = locksOf(list.channels)
+            val groups = list.channels.groupingBy { it.group }.eachCount()
+                .map { (group, n) -> Category(group, n, group !in off, group in pins) }
             return Choice(groups, flat && url == playlistUrl)
         } catch (e: Exception) {
             throw IOException(text(R.string.error_playlist, reason(e, url)))
@@ -925,8 +934,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 text = { text(it) },
                 code = { setupCode },
                 newCode = ::newCode,
-                saved = { playlistUrl.takeIf { !isHidden(it) }.orEmpty() to epgUrl },
-                hidden = { hiddenUrl },
+                saved = { playlistUrl.takeIf { hiddenUrl.isEmpty() }.orEmpty() to epgUrl },
+                hidden = { if (account == null) hiddenUrl else "" },
+                account = { account },
                 prepare = ::prepare,
                 submit = { p, e, choice -> runBlocking(Dispatchers.Main) { load(p, e, choice.off, choice.flat) } }
             )

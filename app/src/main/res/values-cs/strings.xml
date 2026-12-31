@@ -56,6 +56,15 @@
     <string name="form_done">Hotovo</string>
     <string name="form_done_text">Kanály se spustily na TV. Stránku můžete zavřít.</string>
     <string name="form_done_epg">EPG se stahuje na pozadí.</string>
+    <string name="form_m3u">M3U odkaz</string>
+    <string name="form_server">Server</string>
+    <string name="form_user">Jméno</string>
+    <string name="form_password">Heslo</string>
+    <string name="form_password_set">Heslo je uložené</string>
+    <string name="form_no_account">Vyplňte server, jméno a heslo.</string>
+    <string name="xtream_no_answer">server neodpovídá jako Xtream</string>
+    <string name="xtream_bad_login">nesprávné jméno nebo heslo</string>
+    <string name="xtream_inactive">účet není aktivní</string>
     <string name="yesterday">včera</string>
     <string name="today">dnes</string>
     <string name="tomorrow">zítra</string>

@@ -57,6 +57,15 @@
     <string name="form_done">Done</string>
     <string name="form_done_text">The channels are now playing on the TV. You can close this page.</string>
     <string name="form_done_epg">The EPG is downloading in the background.</string>
+    <string name="form_m3u">M3U link</string>
+    <string name="form_server">Server</string>
+    <string name="form_user">Username</string>
+    <string name="form_password">Password</string>
+    <string name="form_password_set">Password is saved</string>
+    <string name="form_no_account">Fill in the server, username and password.</string>
+    <string name="xtream_no_answer">the server does not respond as Xtream</string>
+    <string name="xtream_bad_login">wrong username or password</string>
+    <string name="xtream_inactive">the account is not active</string>
     <string name="yesterday">yesterday</string>
     <string name="today">today</string>
     <string name="tomorrow">tomorrow</string>

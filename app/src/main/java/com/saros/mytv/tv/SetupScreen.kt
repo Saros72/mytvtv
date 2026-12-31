@@ -115,7 +115,7 @@ private fun PhoneGuide(vm: MainViewModel, onManual: () -> Unit) {
         modifier = Modifier.padding(top = 14.dp).width(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        TvButton(stringResource(R.string.setup_manual), Modifier.weight(1f).focusRequester(focus), onManual)
+        TvButton(stringResource(R.string.setup_manual), Modifier.weight(1f).focusRequester(focus), onClick = onManual)
         // poprvé ještě není co aktualizovat
         if (vm.channels.isNotEmpty()) TvButton(stringResource(R.string.setup_reload), Modifier.weight(1f)) { vm.reload() }
     }
@@ -159,25 +159,41 @@ fun QrCode(content: String, side: Dp) {
 /** Pole jsou nahoře, spodek zakrývá klávesnice TV. */
 @Composable
 private fun ManualForm(vm: MainViewModel) {
-    val hidden = vm.hiddenUrl.isNotEmpty()
-    var playlist by remember { mutableStateOf(if (hidden) "" else vm.playlistUrl) }
-    var epg by remember { mutableStateOf(vm.epgUrl) }
+    val saved = remember { vm.savedFields() }
+    var xtream by remember { mutableStateOf(saved.xtream) }
+    var playlist by remember { mutableStateOf(saved.playlist) }
+    var epg by remember { mutableStateOf(saved.epg) }
+    var server by remember { mutableStateOf(saved.server) }
+    var user by remember { mutableStateOf(saved.user) }
+    var password by remember { mutableStateOf("") }
+    val save = { vm.submit(Fields(xtream, playlist, epg, server, user, password)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val first = Modifier.focusRequester(focus)
 
-    val label = if (hidden && playlist.isEmpty()) R.string.playlist_set else R.string.playlist_label
-    UrlField(stringResource(label), playlist, ImeAction.Next, Modifier.focusRequester(focus), {}) { playlist = it }
-    UrlField(stringResource(R.string.epg_label), epg, ImeAction.Done, Modifier, { vm.submit(playlist, epg) }) { epg = it }
-    TvButton(stringResource(R.string.save), Modifier.padding(top = 14.dp)) { vm.submit(playlist, epg) }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        TvButton(stringResource(R.string.form_m3u), if (saved.xtream) Modifier else first, !xtream) { xtream = false }
+        TvButton("Xtream", if (saved.xtream) first else Modifier, xtream) { xtream = true }
+    }
+    if (xtream) {
+        val set = if (saved.xtream && password.isEmpty()) R.string.form_password_set else R.string.form_password
+        Field(stringResource(R.string.form_server), server, KeyboardType.Uri) { server = it }
+        Field(stringResource(R.string.form_user), user, KeyboardType.Email) { user = it }
+        Field(stringResource(set), password, KeyboardType.Password, save) { password = it }
+    } else {
+        val set = if (vm.hiddenUrl.isNotEmpty() && playlist.isEmpty()) R.string.playlist_set else R.string.playlist_label
+        Field(stringResource(set), playlist, KeyboardType.Uri) { playlist = it }
+        Field(stringResource(R.string.epg_label), epg, KeyboardType.Uri, save) { epg = it }
+    }
+    TvButton(stringResource(R.string.save), Modifier.padding(top = 14.dp), onClick = save)
 }
 
 @Composable
-private fun UrlField(
+private fun Field(
     label: String,
     value: String,
-    action: ImeAction,
-    modifier: Modifier,
-    onDone: () -> Unit,
+    type: KeyboardType,
+    onDone: (() -> Unit)? = null,       // poslední pole
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
@@ -187,24 +203,24 @@ private fun UrlField(
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(
             autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Uri,
-            imeAction = action
+            keyboardType = type,
+            imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done
         ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp)
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
     )
 }
 
-/** Tlačítko s výrazným označením pro ovladač. */
+/** Tlačítko s výrazným označením pro ovladač. [active] = false: ta druhá, nevybraná možnost. */
 @Composable
-private fun TvButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun TvButton(text: String, modifier: Modifier = Modifier, active: Boolean = true, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (focused) Accent else CardActive,
-            contentColor = if (focused) Color.Black else Color.White
+            containerColor = if (focused) Accent else if (active) CardActive else CardBg,
+            contentColor = if (focused) Color.Black else if (active) Color.White else Color.White.copy(alpha = 0.6f)
         ),
         modifier = modifier.onFocusChanged { focused = it.isFocused }
     ) {

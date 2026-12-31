@@ -123,8 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val playlistUrl: String get() = prefs.getString("playlist", null) ?: ""
     val epgUrl: String get() = prefs.getString("epg", null) ?: ""
     private val account: Xtream? get() = Xtream.of(playlistUrl)
-    // adresa s hide=true nebo účet Xtream, nikde se neukáže
-    val hiddenUrl: String get() = playlistUrl.takeIf { isHidden(it) || account != null } ?: ""
+    val hiddenUrl: String get() = playlistUrl.takeIf { isHidden(it) } ?: ""     // adresa s hide=true, nikde se neukáže
     private var flat by mutableStateOf(prefs.getBoolean("flat", false))         // nezobrazovat kategorie
 
     // přehrávání
@@ -459,10 +458,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return if (secret && host.isNotEmpty()) said.replace(url, "…").replace(host, "…") else said
     }
 
-    /** Záložní zadání ovladačem. Prázdné pole nechá skrytý playlist, jak je. */
-    fun submit(playlist: String, epg: String) {
-        val url = playlist.ifBlank { hiddenUrl }
-        if (url.isNotBlank()) viewModelScope.launch { load(url, epg) }
+    /** Co ukázat ve formuláři v telefonu i na TV. Skrytá adresa a heslo se nevyplňují. */
+    fun savedFields(): Fields {
+        account?.let { return Fields(xtream = true, server = it.server, user = it.user) }
+        return Fields(playlist = playlistUrl.takeIf { hiddenUrl.isEmpty() }.orEmpty(), epg = epgUrl)
+    }
+
+    /** Adresa z vyplněných polí, prázdná = něco chybí. Prázdné heslo a skrytý playlist zůstávají, jak jsou uložené. */
+    private fun addressOf(f: Fields): String {
+        if (!f.xtream) return f.playlist.ifBlank { hiddenUrl }
+        val server = Xtream.serverOf(f.server)
+        val user = f.user.trim()
+        val password = f.password.trim()
+            .ifEmpty { account?.takeIf { it.server == server && it.user == user }?.password.orEmpty() }
+        return if (server.isEmpty() || user.isEmpty() || password.isEmpty()) "" else Xtream(server, user, password).address
+    }
+
+    /** Záložní zadání ovladačem. */
+    fun submit(f: Fields) {
+        val url = addressOf(f)
+        if (url.isEmpty()) playlistError = text(if (f.xtream) R.string.form_no_account else R.string.form_no_playlist)
+        else viewModelScope.launch { load(url, if (f.xtream) "" else f.epg) }      // EPG účtu se najde samo
     }
 
     private fun fetch(url: String, target: File) {
@@ -934,9 +950,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 text = { text(it) },
                 code = { setupCode },
                 newCode = ::newCode,
-                saved = { playlistUrl.takeIf { hiddenUrl.isEmpty() }.orEmpty() to epgUrl },
-                hidden = { if (account == null) hiddenUrl else "" },
-                account = { account },
+                saved = ::savedFields,
+                addressOf = ::addressOf,
+                isSet = { if (it) account != null else hiddenUrl.isNotEmpty() },
                 prepare = ::prepare,
                 submit = { p, e, choice -> runBlocking(Dispatchers.Main) { load(p, e, choice.off, choice.flat) } }
             )

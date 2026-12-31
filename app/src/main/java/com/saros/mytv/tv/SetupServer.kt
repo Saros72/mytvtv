@@ -47,9 +47,9 @@ class SetupServer(
     private val text: (Int) -> String,         // texty v jazyce TV
     private val code: () -> String,
     private val newCode: () -> Unit,
-    private val saved: () -> Pair<String, String>,
-    private val hidden: () -> String,           // uložená adresa, která se nesmí ukázat, jinak prázdné
-    private val account: () -> Xtream?,         // uložený účet
+    private val saved: () -> Fields,
+    private val addressOf: (Fields) -> String,          // prázdná = něco chybí
+    private val isSet: (xtream: Boolean) -> Boolean,    // je uložené heslo nebo adresa, která se nesmí ukázat
     private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
     private val submit: (playlist: String, epg: String, choice: Choice) -> String?      // vrací chybu, null = v pořádku
 ) {
@@ -93,23 +93,9 @@ class SetupServer(
             }
             else -> {
                 val k = parse(request[1].substringAfter('?', "")).toMap()["k"].orEmpty()
-                respond(client, "200 OK", if (k == code()) form(savedFields(), k, null) else form(Fields(), "", null))
+                respond(client, "200 OK", if (k == code()) form(saved(), k, null) else form(Fields(), "", null))
             }
         }
-    }
-
-    private fun savedFields(): Fields {
-        account()?.let { return Fields(xtream = true, server = it.server, user = it.user) }
-        val (playlist, epg) = saved()
-        return Fields(playlist = playlist, epg = epg)
-    }
-
-    /** Adresa z vyplněných polí, prázdná = něco chybí. Prázdné heslo a skrytý playlist zůstávají, jak jsou uložené. */
-    private fun addressOf(f: Fields): String {
-        if (!f.xtream) return f.playlist.ifEmpty { hidden() }
-        val server = Xtream.serverOf(f.server)
-        val password = f.password.ifEmpty { account()?.takeIf { it.server == server && it.user == f.user }?.password.orEmpty() }
-        return if (server.isEmpty() || f.user.isEmpty() || password.isEmpty()) "" else Xtream(server, f.user, password).address
     }
 
     /** [checked] = pořadí zaškrtnutých kategorií. */
@@ -147,12 +133,12 @@ class SetupServer(
         <input type=radio name=t value=m id=tm${if (f.xtream) "" else " checked"}><input type=radio name=t value=x id=tx${if (f.xtream) " checked" else ""}>
         <div class=t><label for=tm>${text(R.string.form_m3u)}</label><label for=tx>Xtream</label></div>
         <div class=m>
-        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (hidden().isEmpty()) "http://…" else text(R.string.playlist_set)}" value="${esc(f.playlist)}"></label>
+        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (isSet(false)) text(R.string.playlist_set) else "http://…"}" value="${esc(f.playlist)}"></label>
         <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.epg)}"></label>
         </div><div class=x>
         <label>${text(R.string.form_server)}<input name=server inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.server)}"></label>
         <label>${text(R.string.form_user)}<input name=user autocapitalize=off autocorrect=off spellcheck=false autocomplete=off value="${esc(f.user)}"></label>
-        <label>${text(R.string.form_password)}<input name=password autocapitalize=off autocorrect=off spellcheck=false autocomplete=off placeholder="${if (account() == null) "" else text(R.string.form_password_set)}" value="${esc(f.password)}"></label>
+        <label>${text(R.string.form_password)}<input name=password autocapitalize=off autocorrect=off spellcheck=false autocomplete=off placeholder="${if (isSet(true)) text(R.string.form_password_set) else ""}" value="${esc(f.password)}"></label>
         </div>
         ${if (choice != null) categories(k, choice) else """
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>

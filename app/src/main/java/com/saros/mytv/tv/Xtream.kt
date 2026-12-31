@@ -6,6 +6,12 @@ import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.math.abs
 
 /**
  * Účet Xtream (server, jméno, heslo). Kanály ze serveru zapíše jako obyčejný M3U soubor,
@@ -38,30 +44,53 @@ class Xtream(val server: String, val user: String, val password: String) {
             val order = groups.keys.withIndex().associate { it.value to it.index }
 
             val out = ArrayList<Pair<Int, String>>()
+            val archived = ArrayList<Pair<String, Boolean>>()       // id kanálu se záznamem, má EPG
             download("$server/player_api.php?$login&action=get_live_streams", json)
             records(json, text) {
                 val id = it["stream_id"]?.toString().orEmpty()
                 if (id.isEmpty()) return@records
                 val group = it["category_id"].toString()
+                val epgId = clean(it["epg_channel_id"])
                 val ext = it["container_extension"].takeIf { e -> e == "ts" || e == "m3u8" } ?: live
                 out += (order[group] ?: Int.MAX_VALUE) to buildString {
-                    append("#EXTINF:-1 group-title=\"${groups[group].orEmpty()}\" tvg-id=\"${clean(it["epg_channel_id"])}\"")
+                    append("#EXTINF:-1 group-title=\"${groups[group].orEmpty()}\" tvg-id=\"$epgId\"")
                     if (it["stream_type"].toString().startsWith("radio")) append(" radio=\"true\"")
-                    if (it["tv_archive"] == "1")
-                        append(" catchup-source=\"$server/timeshift/$path/{duration:60}/{local:$zone}/$id.$archive\"")
+                    if (it["tv_archive"] == "1") {
+                        archived += id to epgId.isNotEmpty()
+                        append(" catchup-source=\"$server/timeshift/$path/{duration:60}/$START/$id.$archive\"")
+                    }
                     append(",${clean(it["name"]).ifEmpty { id }}\n$server/live/$path/$id.$ext\n")
                 }
             }
+            val start = "{local:${archiveZone(json, archived.sortedByDescending { it.second }.map { it.first }, zone, text)}}"
             target.bufferedWriter().use { w ->
                 w.write("#EXTM3U url-tvg=\"$server/xmltv.php?$login\"\n")
-                for ((_, channel) in out.sortedBy { it.first }) w.write(channel)
+                for ((_, channel) in out.sortedBy { it.first }) w.write(channel.replace(START, start))
             }
         } finally {
             json.delete()
         }
     }
 
+    /**
+     * Pásmo, ve kterém server čeká začátek záznamu. Některé o sobě hlásí jiné ([said]), jistější je jejich EPG:
+     * stejný okamžik je v něm místním časem i unixovým.
+     */
+    private fun archiveZone(json: File, ids: List<String>, said: String, text: (Int) -> String): String {
+        for (id in ids.take(3)) {
+            val epg = try {
+                download("$server/player_api.php?$login&action=get_simple_data_table&stream_id=$id", json)
+                (parse(json, text) { read(it) } as? Map<*, *>)?.get("epg_listings") as? List<*>
+            } catch (e: IOException) {
+                return said
+            }
+            for (p in epg.orEmpty()) return zoneOf(p as? Map<*, *> ?: continue, said) ?: continue
+        }
+        return said
+    }
+
     companion object {
+        private const val START = "{start-of-programme}"
         private const val PREFIX = "xtream+"
         private val ZONE = Regex("[\\w/+-]+")
         private val FILE = Regex("/[^/]*\\.php$")
@@ -84,6 +113,25 @@ class Xtream(val server: String, val user: String, val password: String) {
         }
 
         private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+        private fun zoneOf(p: Map<*, *>, said: String): String? = try {
+            val time = p["start_timestamp"].toString().toLong()
+            val local = LocalDateTime.parse(p["start"].toString().replace(' ', 'T')).toEpochSecond(ZoneOffset.UTC)
+            val minutes = (local - time) / 60
+            when {
+                minutes % 15 != 0L || abs(minutes) > 14 * 60 -> null
+                minutes * 60 == offsetOf(said, time) -> said
+                else -> (if (minutes < 0) "-" else "+") + (abs(minutes) / 60 * 100 + abs(minutes) % 60).toString().padStart(4, '0')
+            }
+        } catch (e: Exception) {
+            null
+        }
+
+        private fun offsetOf(zone: String, time: Long): Long? = try {
+            ZoneId.of(zone).rules.getOffset(Instant.ofEpochSecond(time)).totalSeconds.toLong()
+        } catch (e: DateTimeException) {
+            null
+        }
 
         /** Text do uvozovek v M3U. */
         private fun clean(value: Any?) = value?.toString().orEmpty().replace('"', '\'').replace(Regex("\\s+"), " ").trim()

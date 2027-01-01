@@ -185,13 +185,19 @@ class SetupServer(
         </form>
         <script>{
         const F=document.forms[0],load=b.textContent,show=n=>{fn.value=nm.textContent=n;pu.hidden=!!n;pf.hidden=!n};
-        fi.onchange=()=>{if(fi.files[0])show(fi.files[0].name)};fx.onclick=()=>{fi.value='';show('')};
+        const say=x=>{er.textContent=x;er.hidden=!x;if(x)scrollTo(0,0)},was=fn.value;
+        fi.onchange=async()=>{
+        const f=fi.files[0];if(!f)return;
+        if(/\.m3u8?$/i.test(f.name)&&/^\s*#EXT/m.test(await f.slice(0,4096).text())){say('');show(f.name)}
+        else{fi.value='';show(was);say('${text(R.string.form_not_m3u)}')}
+        };
+        fx.onclick=()=>{fi.value='';say('');show('')};
         F.addEventListener('submit',e=>{
         const f=fi.files[0];if(!f||!fn.value||!tm.checked)return;
         e.preventDefault();
         fetch('/file?k='+encodeURIComponent(F.elements.k.value.trim())+'&n='+encodeURIComponent(f.name),{method:'POST',body:f})
         .then(async r=>{if(!r.ok)throw await r.text();F.submit()})
-        .catch(x=>{er.textContent=x&&x.trim?x:'${text(R.string.form_file_error)}';er.hidden=false;b.disabled=false;b.textContent=load;scrollTo(0,0)})
+        .catch(x=>{say(x&&x.trim?x:'${text(R.string.form_file_error)}');b.disabled=false;b.textContent=load})
         })}</script>
         """.trimIndent()
     )

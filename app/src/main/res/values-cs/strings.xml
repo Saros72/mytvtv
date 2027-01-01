@@ -66,6 +66,7 @@
     <string name="form_from_file">Ze souboru:</string>
     <string name="form_file_error">Soubor se nepodařilo nahrát.</string>
     <string name="form_file_again">vyberte soubor znovu</string>
+    <string name="form_not_m3u">Tenhle soubor není playlist M3U.</string>
     <string name="xtream_no_answer">server neodpovídá jako Xtream</string>
     <string name="xtream_bad_login">nesprávné jméno nebo heslo</string>
     <string name="xtream_inactive">účet není aktivní</string>

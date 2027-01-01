@@ -67,6 +67,7 @@
     <string name="form_from_file">From file:</string>
     <string name="form_file_error">The file could not be uploaded.</string>
     <string name="form_file_again">choose the file again</string>
+    <string name="form_not_m3u">This file is not an M3U playlist.</string>
     <string name="xtream_no_answer">the server does not respond as Xtream</string>
     <string name="xtream_bad_login">wrong username or password</string>
     <string name="xtream_inactive">the account is not active</string>

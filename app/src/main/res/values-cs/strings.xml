@@ -44,7 +44,7 @@
     <string name="form_title">Nastavení TV</string>
     <string name="form_code">Kód z obrazovky TV</string>
     <string name="form_bad_code">Nesprávný kód, opište ho z obrazovky TV.</string>
-    <string name="form_no_playlist">Zadejte adresu playlistu.</string>
+    <string name="form_no_playlist">Zadejte adresu playlistu nebo vyberte soubor.</string>
     <string name="form_saving">Načítám…</string>
     <string name="form_load">Načíst</string>
     <string name="form_categories">Kategorie</string>
@@ -62,6 +62,10 @@
     <string name="form_password">Heslo</string>
     <string name="form_password_set">Heslo je uložené</string>
     <string name="form_no_account">Vyplňte server, jméno a heslo.</string>
+    <string name="form_file">nebo vybrat soubor z telefonu</string>
+    <string name="form_from_file">Ze souboru:</string>
+    <string name="form_file_error">Soubor se nepodařilo nahrát.</string>
+    <string name="form_file_again">vyberte soubor znovu</string>
     <string name="xtream_no_answer">server neodpovídá jako Xtream</string>
     <string name="xtream_bad_login">nesprávné jméno nebo heslo</string>
     <string name="xtream_inactive">účet není aktivní</string>

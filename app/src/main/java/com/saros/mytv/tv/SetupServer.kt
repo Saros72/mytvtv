@@ -1,6 +1,7 @@
 package com.saros.mytv.tv
 
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -31,11 +32,29 @@ class Choice(val groups: List<Category>, val flat: Boolean) {
     val off: Set<String> get() = groups.filter { !it.on }.map { it.name }.toSet()
 }
 
-/** Vyplněná pole formuláře. [xtream] = přihlášení k účtu místo adresy playlistu. */
+/** Začátek "adresy" playlistu nahraného ze souboru, za ním je jeho název. */
+const val FROM_FILE = "file://"
+private const val MAX_FILE = 100_000_000
+
+/** Zkopíruje přesně [length] bajtů, false = spojení skončilo dřív. Bez [out] je jen přečte. */
+fun copy(input: InputStream, length: Int, out: OutputStream?): Boolean {
+    val buffer = ByteArray(65536)
+    var left = length
+    while (left > 0) {
+        val n = input.read(buffer, 0, minOf(left, buffer.size))
+        if (n < 0) return false
+        out?.write(buffer, 0, n)
+        left -= n
+    }
+    return true
+}
+
+/** Vyplněná pole formuláře. [xtream] = přihlášení k účtu místo adresy playlistu, [file] = název souboru místo ní. */
 class Fields(
     val xtream: Boolean = false,
     val playlist: String = "", val epg: String = "",
-    val server: String = "", val user: String = "", val password: String = ""
+    val server: String = "", val user: String = "", val password: String = "",
+    val file: String = ""
 )
 
 /**
@@ -50,6 +69,7 @@ class SetupServer(
     private val saved: () -> Fields,
     private val addressOf: (Fields) -> String,          // prázdná = něco chybí
     private val isSet: (xtream: Boolean) -> Boolean,    // je uložené heslo nebo adresa, která se nesmí ukázat
+    private val upload: (name: String, input: InputStream, length: Int) -> Unit,
     private val prepare: (playlist: String) -> Choice,                              // chyba = výjimka s textem
     private val submit: (playlist: String, epg: String, choice: Choice) -> String?      // vrací chybu, null = v pořádku
 ) {
@@ -83,6 +103,18 @@ class SetupServer(
         }
         val path = request[1].substringBefore('?')
         when {
+            path == "/file" && request[0] == "POST" && length in 1..MAX_FILE -> {
+                val q = parse(request[1].substringAfter('?', "")).toMap()
+                if (q["k"] == code()) {
+                    loaded = null
+                    upload(q["n"].orEmpty().trim(), input, length)
+                    respond(client, "200 OK", "")
+                } else {
+                    copy(input, length, null)        // dočíst, jinak prohlížeč odpověď nepřečte
+                    badCode()
+                    respond(client, "403 Forbidden", text(R.string.form_bad_code))
+                }
+            }
             path != "/" -> respond(client, "404 Not Found", "")
             request[0] == "POST" && length in 1..65536 -> {
                 val body = ByteArray(length)
@@ -98,12 +130,16 @@ class SetupServer(
         }
     }
 
+    private fun badCode() {
+        if (wrong.incrementAndGet() % 5 == 0) newCode()      // proti zkoušení kódů
+    }
+
     /** [checked] = pořadí zaškrtnutých kategorií. */
     private fun save(f: Map<String, String>, checked: Set<Int>): String {
         fun field(name: String) = f[name].orEmpty().trim()
-        val filled = Fields(f["t"] == "x", field("playlist"), field("epg"), field("server"), field("user"), field("password"))
+        val filled = Fields(f["t"] == "x", field("playlist"), field("epg"), field("server"), field("user"), field("password"), field("file"))
         if (f["k"].orEmpty().trim() != code()) {
-            if (wrong.incrementAndGet() % 5 == 0) newCode()      // proti zkoušení kódů
+            badCode()
             return form(filled, "", text(R.string.form_bad_code))
         }
         val url = addressOf(filled)         // do stránky se vypisují jen vyplněná pole
@@ -128,12 +164,15 @@ class SetupServer(
     private fun form(f: Fields, k: String, error: String?, choice: Choice? = null) = page(
         """
         <h1>${text(R.string.form_title)}</h1>
-        ${if (error != null) "<p class=e>${esc(error)}</p>" else ""}
+        <p class=e id=er${if (error == null) " hidden" else ""}>${esc(error.orEmpty())}</p>
         <form method=post action="/" onsubmit="b.disabled=true;b.textContent='${text(R.string.form_saving)}'">
         <input type=radio name=t value=m id=tm${if (f.xtream) "" else " checked"}><input type=radio name=t value=x id=tx${if (f.xtream) " checked" else ""}>
         <div class=t><label for=tm>${text(R.string.form_m3u)}</label><label for=tx>Xtream</label></div>
         <div class=m>
-        <label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (isSet(false)) text(R.string.playlist_set) else "http://…"}" value="${esc(f.playlist)}"></label>
+        <input type=hidden name=file id=fn value="${esc(f.file)}">
+        <div id=pu${if (f.file.isEmpty()) "" else " hidden"}><label>${text(R.string.playlist_label)}<input name=playlist inputmode=url autocapitalize=off autocomplete=off placeholder="${if (isSet(false)) text(R.string.playlist_set) else "http://…"}" value="${esc(f.playlist)}"></label>
+        <label class=f>${text(R.string.form_file)}<input type=file id=fi hidden></label></div>
+        <div id=pf${if (f.file.isEmpty()) " hidden" else ""}><label for=fi>${text(R.string.playlist_label)}</label><div class=r><label for=fi>${text(R.string.form_from_file)} <span id=nm>${esc(f.file)}</span></label><a id=fx>✕</a></div></div>
         <label>${text(R.string.epg_label)}<input name=epg inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.epg)}"></label>
         </div><div class=x>
         <label>${text(R.string.form_server)}<input name=server inputmode=url autocapitalize=off autocomplete=off placeholder="http://…" value="${esc(f.server)}"></label>
@@ -144,6 +183,16 @@ class SetupServer(
         <label>${text(R.string.form_code)}<input name=k inputmode=numeric maxlength=4 autocomplete=off value="${esc(k)}"></label>
         <button id=b>${text(R.string.form_load)}</button>"""}
         </form>
+        <script>{
+        const F=document.forms[0],load=b.textContent,show=n=>{fn.value=nm.textContent=n;pu.hidden=!!n;pf.hidden=!n};
+        fi.onchange=()=>{if(fi.files[0])show(fi.files[0].name)};fx.onclick=()=>{fi.value='';show('')};
+        F.addEventListener('submit',e=>{
+        const f=fi.files[0];if(!f||!fn.value||!tm.checked)return;
+        e.preventDefault();
+        fetch('/file?k='+encodeURIComponent(F.elements.k.value.trim())+'&n='+encodeURIComponent(f.name),{method:'POST',body:f})
+        .then(async r=>{if(!r.ok)throw await r.text();F.submit()})
+        .catch(x=>{er.textContent=x&&x.trim?x:'${text(R.string.form_file_error)}';er.hidden=false;b.disabled=false;b.textContent=load;scrollTo(0,0)})
+        })}</script>
         """.trimIndent()
     )
 
@@ -177,6 +226,9 @@ class SetupServer(
         .g input{flex:none;width:22px;height:22px;margin:0 0 0 12px;padding:0;accent-color:var(--a)}
         .g svg{flex:none;width:20px;height:20px;margin-left:auto;fill:none;stroke:#8b95a3;stroke-width:2}
         .t{display:flex;margin:0 0 22px;border:1px solid var(--l);border-radius:10px;overflow:hidden}.t label{flex:1;margin:0;padding:12px;text-align:center;color:#8b95a3}
+        label.f{margin:-8px 0 20px;color:var(--a);font-size:15px;cursor:pointer}#pf>label{margin:0}
+        .r{display:flex;align-items:center;margin:6px 0 18px;border:1px solid var(--l);border-radius:10px;background:var(--c)}
+        .r label{flex:1;margin:0;padding:14px;color:#fff;overflow-wrap:anywhere}.r a{padding:14px;color:#8b95a3;cursor:pointer}
         #tm,#tx,.m,.x{display:none}#tm:checked~.m,#tx:checked~.x{display:block}
         #tm:checked~.t [for=tm],#tx:checked~.t [for=tx]{background:var(--l);color:#fff;font-weight:700}
         .s{position:sticky;bottom:0;margin:0 -24px -24px;padding:16px 24px 24px;background:var(--b)}

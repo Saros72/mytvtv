@@ -45,7 +45,7 @@
     <string name="form_title">TV setup</string>
     <string name="form_code">Code shown on the TV</string>
     <string name="form_bad_code">Wrong code, enter the one shown on the TV.</string>
-    <string name="form_no_playlist">Enter the playlist address.</string>
+    <string name="form_no_playlist">Enter the playlist address or choose a file.</string>
     <string name="form_saving">Loading…</string>
     <string name="form_load">Load</string>
     <string name="form_categories">Categories</string>
@@ -63,6 +63,10 @@
     <string name="form_password">Password</string>
     <string name="form_password_set">Password is saved</string>
     <string name="form_no_account">Fill in the server, username and password.</string>
+    <string name="form_file">or choose a file from your phone</string>
+    <string name="form_from_file">From file:</string>
+    <string name="form_file_error">The file could not be uploaded.</string>
+    <string name="form_file_again">choose the file again</string>
     <string name="xtream_no_answer">the server does not respond as Xtream</string>
     <string name="xtream_bad_login">wrong username or password</string>
     <string name="xtream_inactive">the account is not active</string>

@@ -166,7 +166,8 @@ private fun ManualForm(vm: MainViewModel) {
     var server by remember { mutableStateOf(saved.server) }
     var user by remember { mutableStateOf(saved.user) }
     var password by remember { mutableStateOf("") }
-    val save = { vm.submit(Fields(xtream, playlist, epg, server, user, password)) }
+    val file = saved.file.takeIf { playlist.isBlank() }.orEmpty()       // prázdné pole nechá nahraný soubor
+    val save = { vm.submit(Fields(xtream, playlist, epg, server, user, password, file)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val first = Modifier.focusRequester(focus)
@@ -182,7 +183,8 @@ private fun ManualForm(vm: MainViewModel) {
         Field(stringResource(set), password, KeyboardType.Password, save) { password = it }
     } else {
         val set = if (vm.hiddenUrl.isNotEmpty() && playlist.isEmpty()) R.string.playlist_set else R.string.playlist_label
-        Field(stringResource(set), playlist, KeyboardType.Uri) { playlist = it }
+        val label = if (file.isEmpty()) stringResource(set) else "${stringResource(R.string.form_from_file)} $file"
+        Field(label, playlist, KeyboardType.Uri) { playlist = it }
         Field(stringResource(R.string.epg_label), epg, KeyboardType.Uri, save) { epg = it }
     }
     TvButton(stringResource(R.string.save), Modifier.padding(top = 14.dp), onClick = save)

@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.SecureRandom
 import java.time.LocalDate
 import java.time.ZoneId
@@ -98,6 +99,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("mytv", Context.MODE_PRIVATE)
     private val trackPrefs = app.getSharedPreferences("tracks", Context.MODE_PRIVATE)   // zvolený zvuk a titulky kanálů
     private val playlistFile = File(app.filesDir, "playlist.m3u")
+    private val uploadFile = File(app.filesDir, "playlist.upload")      // poslaný z telefonu, ještě neuložený
+    @Volatile private var uploaded: String? = null                      // jeho adresa, "file://název"
     private val draftFile = File(app.filesDir, "playlist.new")          // načtený ve formuláři, ještě neuložený
     @Volatile private var draft: Pair<String, Playlist>? = null
     private val epgFile = File(app.filesDir, "epg.bin")
@@ -461,12 +464,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Co ukázat ve formuláři v telefonu i na TV. Skrytá adresa a heslo se nevyplňují. */
     fun savedFields(): Fields {
         account?.let { return Fields(xtream = true, server = it.server, user = it.user) }
+        if (playlistUrl.startsWith(FROM_FILE)) return Fields(file = playlistUrl.removePrefix(FROM_FILE), epg = epgUrl)
         return Fields(playlist = playlistUrl.takeIf { hiddenUrl.isEmpty() }.orEmpty(), epg = epgUrl)
     }
 
     /** Adresa z vyplněných polí, prázdná = něco chybí. Prázdné heslo a skrytý playlist zůstávají, jak jsou uložené. */
     private fun addressOf(f: Fields): String {
-        if (!f.xtream) return f.playlist.ifBlank { hiddenUrl }
+        if (!f.xtream) return if (f.file.isNotEmpty()) FROM_FILE + f.file else f.playlist.ifBlank { hiddenUrl }
         val server = Xtream.serverOf(f.server)
         val user = f.user.trim()
         val password = f.password.trim()
@@ -483,7 +487,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fetch(url: String, target: File) {
         val account = Xtream.of(url)
-        if (account != null) account.load(target) { text(it) } else download(withoutHide(url), target)
+        when {
+            account != null -> account.load(target) { text(it) }
+            url.startsWith(FROM_FILE) -> {
+                // není odkud stáhnout znovu, zdrojem je poslaný soubor nebo ten už uložený
+                val source = if (uploaded == url) uploadFile else playlistFile.takeIf { url == playlistUrl && it.exists() }
+                (source ?: throw IOException(text(R.string.form_file_again))).copyTo(target, overwrite = true)
+            }
+            else -> download(withoutHide(url), target)
+        }
+    }
+
+    /** Soubor s playlistem z telefonu. Použije se, až když se formulář uloží. */
+    @Synchronized private fun receive(name: String, input: InputStream, length: Int) {
+        uploaded = null
+        uploadFile.outputStream().use { out -> if (!copy(input, length, out)) throw IOException() }
+        uploaded = FROM_FILE + name
     }
 
     private fun fetchPlaylist(url: String): Playlist {
@@ -953,6 +972,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 saved = ::savedFields,
                 addressOf = ::addressOf,
                 isSet = { if (it) account != null else hiddenUrl.isNotEmpty() },
+                upload = ::receive,
                 prepare = ::prepare,
                 submit = { p, e, choice -> runBlocking(Dispatchers.Main) { load(p, e, choice.off, choice.flat) } }
             )
@@ -963,6 +983,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             server = null
             draft = null
             draftFile.delete()
+            uploaded = null
+            uploadFile.delete()
         }
     }
 
